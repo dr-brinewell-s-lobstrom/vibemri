@@ -259,7 +259,8 @@ class Context:
         return self.at(sids.pop(), t + 1) if len(sids) == 1 else None
 
     def link(self, ev):
-        ev["turn"] = self.at(ev["sid"], ev["c"] + 1) if ev.pop("sid", None) and ev.get("live") else self.by_commit(ev["c"])
+        sid = ev.pop("sid", "")
+        ev["turn"] = (self.at(sid, ev["c"] + 1) if sid else None) if ev["live"] else self.by_commit(ev["c"])
         return ev
 
     # -- live
