@@ -175,11 +175,12 @@ export function setup(rig) {
   box.oncancel = e => { if (busy) { e.preventDefault(); stop = true; } };
   go.onclick = async () => {
     const fps = +$('filmfps').value, began = performance.now();
-    busy = true; stop = false; go.hidden = true; $('filmset').disabled = true; bar.hidden = false; bar.value = 0; bar.max = frames.length; say('Starting…');
+    busy = true; stop = false; go.hidden = true; $('filmno').textContent = 'Cancel'; $('filmset').disabled = true; bar.hidden = false; bar.value = 0; bar.max = frames.length; say('Starting…');
     try {
       const r = await run(rig, frames, fps, n => { bar.value = n; const left = (performance.now() - began) / 1000 / n * (frames.length - n); say(n < frames.length ? `${Math.floor(n / frames.length * 100)}%, about ${clock(left)} left` : 'Finishing the file…'); }, () => stop);
       say(`Done in ${clock((performance.now() - began) / 1000)}. Saved as renders/${r.file} (${r.mb} MB).`);
     } catch (e) { say(e.message === 'Cancelled.' ? 'Cancelled. Nothing was saved.' : `No video was made: ${e.message}`); }
-    busy = false; $('filmno').textContent = 'Close'; $('filmset').disabled = false;
+    busy = false; $('filmno').textContent = 'Close'; $('filmset').disabled = false; bar.hidden = true;
+    measure(); go.hidden = false;                             // ready for another, at other settings
   };
 }
