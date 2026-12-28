@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ["LICENSE", "codemri.sh", "serve.py", "gitcore.py", "sessions.py", "redact.py", "record.py", "winfront.py", "make_sample.py",
          "web/index.html", "web/app.js", "web/map.js", "web/film.js", "web/style.css", "web/logo.jpg", "web/mark.png",
          "test/check_replay.py", "test/check_secrets.py", "test/check_share.py", "test/hook_time.py", "test/list_events.py",
-         "test/scan_history.py", "test/shot.mjs"]
+         "test/scan_history.py", "test/shot.mjs", "examples/share.jpg", "examples/private.jpg"]
 
 
 def personal():
@@ -44,6 +44,9 @@ With bash, `codemri.sh` does the same and more:
 """
 
 
+GITHUB = "https://github.com/dr-brinewell-s-lobstrom/codemri/blob/main/"
+
+
 def readme():
     with open(os.path.join(HERE, "CODEMRI.md"), encoding="utf-8") as f:
         s = f.read()
@@ -60,6 +63,8 @@ def main():
     items["README.md"] = readme().encode()
     with open(os.path.join(HERE, "README.md"), "wb") as f:      # the same page greets visitors on GitHub
         f.write(items["README.md"])
+    # The videos are too big for the zip, so there the links lead to GitHub.
+    items["README.md"] = re.sub(rb"\]\((examples/[^)]+\.mp4)\)", b"](" + GITHUB.encode() + rb"\1)", items["README.md"])
     for name, data in items.items():
         if name.endswith((".jpg", ".png")):
             continue

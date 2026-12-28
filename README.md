@@ -4,6 +4,17 @@
 
 Replays a project's history as a scan of its code. Every file is a small box of its real lines, placed inside its folder. Prompts go in on the left, the documents they bring in light up, and the code that changed afterwards lights up next. It covers the project from its first commit, and shows Claude Code's work live once a folder is wired.
 
+## Example videos
+
+CodeMRI scanning its own history, made with its *Render MP4* button. Click a picture to watch.
+
+| Share: safe to show anyone | Private: everything, for your own eyes |
+|---|---|
+| [![A numbered prompt with curves running to the files it changed](examples/share.jpg)](examples/codemri-4x-share-20261227-205603.mp4) | [![The same view with the full prompt readable, files shaded by how often they changed](examples/private.jpg)](examples/codemri-4x-20261227-210230.mp4) |
+| 0:33, 4x speed, *Activity*. Prompts are only numbers, and messages not yet published are hidden. | 1:17, 4x speed, *Total changes*. The real prompts that built this project. |
+
+The Private video also has the fictional sample project ticked, so it opens with an invented crew building a shuttlecraft before CodeMRI itself appears. Most of the early commits were reconstructed afterwards from the session that built it, and say so in their messages.
+
 ## Getting started
 
 You need [Git](https://git-scm.com) and [Python](https://www.python.org) 3.9 or later. There is nothing to install.
