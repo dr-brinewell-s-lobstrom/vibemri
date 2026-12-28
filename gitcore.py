@@ -104,6 +104,40 @@ class Project:
                 "active": time.time() - updated < IDLE_S}
 
 
+def discover(folder, depth=4, budget=4.0):
+    """Every repository to draw for a folder: its own, if it has one, and those nested
+    inside it, which its own history knows nothing about. [(path relative to folder, Project)]"""
+    folder, found, end = os.path.abspath(folder), [], time.time() + budget
+    if not os.path.isdir(folder):
+        raise GitError(f"no such folder: {folder}")
+    try:
+        found.append(("", Project(folder)))
+    except GitError:
+        pass
+    level = [folder]
+    for _ in range(depth):
+        below = []
+        for d in level:
+            try:
+                kids = [e for e in os.scandir(d) if e.is_dir(follow_symlinks=False)]
+            except OSError:
+                continue
+            for e in kids:
+                if e.name.startswith(".") or e.name == "node_modules" or time.time() > end:
+                    continue
+                if os.path.exists(os.path.join(e.path, ".git")):    # and not into it: its own nested repos are its business
+                    try:
+                        found.append((os.path.relpath(e.path, folder).replace("\\", "/"), Project(e.path)))
+                    except GitError:
+                        pass
+                else:
+                    below.append(e.path)
+        level = below
+    if not found:
+        raise GitError(f"no git project in or under {folder}")
+    return found
+
+
 # ---------------------------------------------------------------- history -> events
 
 OFF = 35                        # profile characters run '#'..'[', which JSON never has to escape
@@ -144,16 +178,25 @@ LOG = ["-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "log.s
        "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s"]
 
 
-def events(project, span):
+def events(project, span, prefix=""):
     """Yield one event per commit in `span` (a revision or a..b), oldest first.
 
     {id, who, t, msg, live, merge, ch: [{p, op: A|M|D|R, from?, bin?, h: [[new_start, removed, added], ...]}]}
+    `prefix` goes in front of every path, to place a nested repository on a larger map.
     Hunks carry both sides as line profiles, so each event can be applied and undone exactly.
     """
     p = subprocess.Popen(["git", *LOG, span, "--"], cwd=project.top, env=project.read_env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          creationflags=NO_WINDOW, bufsize=1 << 20)
     ev = ch = None
+
+    def placed(ev):
+        if prefix:
+            for c in ev["ch"]:
+                c["p"] = prefix + c["p"]
+                if "from" in c:
+                    c["from"] = prefix + c["from"]
+        return ev
     try:
         src = p.stdout
         line = src.readline()
@@ -161,7 +204,7 @@ def events(project, span):
             row = line.rstrip(b"\n")
             if row[:1] == b"\x01":
                 if ev:
-                    yield ev
+                    yield placed(ev)
                 sha, parents, who, mail, t, msg = row[1:].decode("utf-8", "replace").split("\x1f", 5)
                 ev = {"id": sha, "who": who, "t": int(t), "msg": msg, "live": mail == LIVE_MAIL,
                       "merge": len(parents.split()) > 1, "ch": []}
@@ -197,7 +240,7 @@ def events(project, span):
                     ch["bin"] = 1
             line = src.readline()
         if ev:
-            yield ev
+            yield placed(ev)
         err = p.stderr.read().decode("utf-8", "replace").strip()
         if p.wait():
             raise GitError(err)

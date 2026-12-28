@@ -1,21 +1,23 @@
 """Records Claude Code's file changes as they happen.
 
     record.py hook                 called by Claude Code, with the hook event on stdin
-    record.py wire <project>       add the hooks to <project>/.claude/settings.local.json
-    record.py unwire <project>     take them out again
-    (`--user` in place of <project> means ~/.claude/settings.json: every project)
+    record.py wire <folder>        add the hooks to <folder>/.claude/settings.local.json
+    record.py unwire <folder>      take them out again
+    (<folder> is where Claude Code is started; `--user` means ~/.claude/settings.json: everywhere)
 
 The hook must never get in Claude's way: it prints nothing, always exits 0, and
 puts its own failures in recordings/errors.log.
 """
+import hashlib
 import json
 import os
 import shutil
 import sys
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 
-from gitcore import LIVE_MAIL, STORE, GitError, Project, git
+from gitcore import LIVE_MAIL, STORE, GitError, Project, discover, git
 
 FILE_TOOLS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -112,38 +114,56 @@ def begin(pr, env, hold=None):
     return rec
 
 
+def repositories(folder, fresh):
+    """Repositories a shell command run in `folder` may touch. The walk is cached; each session refreshes it."""
+    cache = os.path.join(STORE, "under-" + hashlib.sha1(os.path.normcase(os.path.abspath(folder)).encode()).hexdigest()[:10] + ".json")
+    if not fresh:
+        try:
+            with open(cache, encoding="utf-8") as f:
+                return [Project(p) for p in json.load(f) if os.path.isdir(p)]
+        except (OSError, ValueError, GitError):
+            pass
+    found = [pr for _, pr in discover(folder)]
+    os.makedirs(STORE, exist_ok=True)
+    with open(cache, "w", encoding="utf-8", newline="\n") as f:
+        json.dump([pr.top for pr in found], f)
+    return found
+
+
 def hook(ev):
-    tool, given = ev.get("tool_name", ""), ev.get("tool_input") or {}
-    path = given.get(FILE_TOOLS[tool]) if tool in FILE_TOOLS else None
-    if path:
-        path = os.path.join(ev.get("cwd") or "", path)
-    folder = os.path.dirname(path) if path else ev.get("cwd")
+    tool, given, cwd = ev.get("tool_name", ""), ev.get("tool_input") or {}, ev.get("cwd") or "."
+    who = f"{ev.get('agent_type', 'agent')} {str(ev['agent_id'])[:4]}" if ev.get("agent_id") else "Claude"
     try:
-        pr = Project(folder)
-    except GitError:
-        return                                              # not a git project: nothing to record
+        if tool in FILE_TOOLS:
+            path = os.path.join(cwd, given[FILE_TOOLS[tool]])
+            pr = Project(os.path.dirname(path))
+            rel = pr.prefix + os.path.basename(path)
+            if not ignored(pr, rel):                        # .env and friends stay out of the store
+                record(pr, who, f"{tool} {rel}", rel)
+        else:
+            msg = f"{tool}: {given.get('description') or 'shell command'}" if tool else None
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(lambda pr: record(pr, who, msg), repositories(cwd, not tool)))
+    except GitError as e:
+        if "git project" not in str(e):                     # not a git project: nothing to record
+            raise
+
+
+def record(pr, who, msg, rel=None):
     os.makedirs(os.path.join(pr.store, "objects"), exist_ok=True)
     env = pr.env()
-    rel = pr.prefix + os.path.basename(path) if path else None
     with Lock(os.path.join(pr.store, "lock")):
-        if rel and ignored(pr, rel):
-            return                                          # .env and friends stay out of the store
         recs = pr.recordings()
         rec = recs[-1] if recs and recs[-1]["active"] else begin(pr, env, rel)
-        if not tool:
-            return
-        kind = ev.get("agent_type")
-        who = f"{kind} {str(ev.get('agent_id', ''))[:4]}".strip() if ev.get("agent_id") else "Claude"
-        if rel:
-            update(pr, env, [rel])
-            commit(pr, env, rec, who, f"{tool} {rel}")
-        else:
-            update(pr, env, changed(pr, env))
-            commit(pr, env, rec, who, f"{tool}: {given.get('description') or 'shell command'}")
+        if msg:
+            update(pr, env, [rel] if rel else changed(pr, env))
+            commit(pr, env, rec, who, msg)
 
 
 def wire(target, on):
-    base = os.path.expanduser("~") if target == "--user" else Project(target).top
+    base = os.path.expanduser("~") if target == "--user" else os.path.abspath(target)
+    if not os.path.isdir(base):
+        sys.exit(f"no such folder: {base}")
     path = os.path.join(base, ".claude", "settings.json" if target == "--user" else "settings.local.json")
     conf = {}
     if os.path.exists(path):
@@ -183,9 +203,6 @@ if __name__ == "__main__":
                 pass
         sys.exit(0)
     if len(sys.argv) == 3 and sys.argv[1] in ("wire", "unwire"):
-        try:
-            wire(sys.argv[2], sys.argv[1] == "wire")
-        except GitError as e:
-            sys.exit(str(e))
+        wire(sys.argv[2], sys.argv[1] == "wire")
     else:
         sys.exit(__doc__)

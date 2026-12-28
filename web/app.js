@@ -2,7 +2,7 @@
 import { World, churn, lineCount } from './map.js';
 
 const $ = id => document.getElementById(id);
-const HUES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];   // assigned once each, in order of appearance
+const HUES = ['#338ced', '#e24d8b', '#d28e05', '#9887ef', '#0aac23'];   // one each, in order of appearance, then grey; never the added/removed colours
 const SPEEDS = [.25, .5, 1, 2, 4, 8, 16, 32, 64];
 const REACH = .35;                              // share of an event spent getting there before the change lands
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -19,7 +19,7 @@ const stir = (ms = 1500) => { wake = Math.max(wake, performance.now() + ms); };
 
 // ---- loading
 
-async function load(path, rec = '') {
+async function load(path, rec = '', want = null) {
   const me = ++gen;
   source?.abort(); source = new AbortController();
   reset(); project = path;
@@ -27,32 +27,50 @@ async function load(path, rec = '') {
     const info = await api('/api/project?path=' + encodeURIComponent(path));
     if (me !== gen) return;
     $('name').textContent = info.name; document.title = info.name + ' – Cartography'; $('recwrap').hidden = false;
-    const old = info.recordings.filter(r => r.events).reverse();
+    // Vendored projects can bring tens of thousands of commits of other people's work: those start unticked.
+    want ??= info.repos.filter(r => !r.rel || r.changes <= 2000).map(r => r.rel);
+    repos(info, want);
+    const old = info.repos.flatMap(p => p.recordings.filter(r => r.events).map(r => ({ ...r, id: p.rel + '|' + r.id, rel: p.rel }))).sort((a, b) => b.started - a.started);
     $('rec').replaceChildren(new Option('Project history, then live', ''),
-      ...old.map(r => new Option(`Recording ${new Date(r.started * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${r.events} change${r.events > 1 ? 's' : ''})`, r.id)));
+      ...old.map(r => new Option(`Recording ${r.rel && r.rel + ', '}${new Date(r.started * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} (${r.events} change${r.events > 1 ? 's' : ''})`, r.id)));
     $('rec').value = rec;
-    const res = await fetch(`/api/events?path=${encodeURIComponent(path)}&rec=${rec}`, { signal: source.signal });
+    const [only, rid] = rec ? rec.split('|') : [];
+    if (!rec && !want.length) { $('status').textContent = 'Tick at least one repository.'; return; }
+    const q = new URLSearchParams({ path, repos: rec ? only : want.join('|'), rec: rid ?? '' });
+    const res = await fetch('/api/events?' + q, { signal: source.signal });
+    if (!res.ok) throw new Error((await res.json()).error);
     const rd = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let tail = '';
     for (;;) {
       const { value, done: end } = await rd.read();
       if (end || me !== gen) break;
       const rows = (tail + value).split('\n'); tail = rows.pop();
-      for (const r of rows) if (r) take(JSON.parse(r), path, rec);
+      for (const r of rows) if (r) take(JSON.parse(r), path, rec, want);
       if (!ready) $('status').textContent = `Reading history: ${evs.length.toLocaleString()} changes`;
     }
     if (me === gen) $('status').textContent = 'Connection to the Cartography server lost. Reload to reconnect.';
   } catch (e) { if (e.name !== 'AbortError' && me === gen) $('status').textContent = e.message; }
 }
 
-function take(m, path, rec) {
+function repos(info, want) {
+  $('repos').hidden = info.repos.length < 2;
+  $('repsum').textContent = `Repositories: ${want.length} of ${info.repos.length}`;
+  const boxes = info.repos.map(r => {
+    const c = el('input'); c.type = 'checkbox'; c.checked = want.includes(r.rel); c.value = r.rel;
+    c.onchange = () => load(project, '', boxes.map(b => b.querySelector('input')).filter(b => b.checked).map(b => b.value));
+    return el('label', null, c, r.rel || r.name, el('small', plural(r.changes, 'commit')));
+  });
+  $('replist').replaceChildren(...boxes);
+}
+
+function take(m, path, rec, want) {
   if (m.error) throw new Error(m.error);
-  if (m.reset) return load(path, rec);
+  if (m.reset) return load(path, rec, want);
   if (m.ready) {
     $('status').textContent = '';
     if (!ready) {
       ready = true;
-      if (m.rec && !rec) goLive();
+      if (m.live && !rec) goLive();
       else if (evs.length) { setSpeed(SPEEDS.find(s => total / s <= 120) ?? 64); play(true); }
       else { $('status').textContent = 'No commits yet. Changes appear here as they are recorded.'; live = true; }
     }
@@ -218,7 +236,7 @@ function panel() {
     }
     if (all.length > 7) $('files').append(el('li', `and ${all.length - 7} more`));
     const by = new Map();
-    for (const x of evs.slice(Math.max(0, done - 20), done)) for (const c of x.ch) { const p = c.p.split('/'); const k = p.length > 1 ? p.slice(0, Math.min(2, p.length - 1)).join('/') : 'top level'; by.set(k, (by.get(k) ?? 0) + churn(c)); }
+    for (const x of evs.slice(Math.max(0, done - 20), done)) for (const c of x.ch) { const p = (c.f?.path ?? c.p).split('/'); const k = p.length > 1 ? p.slice(0, Math.min(2, p.length - 1)).join('/') : 'top level'; by.set(k, (by.get(k) ?? 0) + churn(c)); }
     const rank = [...by].sort((a, b) => b[1] - a[1]).slice(0, 8);
     for (const [k, v] of rank) { const bar = el('i'); bar.style.width = v / rank[0][1] * 100 + '%'; $('areas').append(el('li', null, el('div', null, el('span', k), el('b', v.toLocaleString())), bar)); }
   }
@@ -303,7 +321,7 @@ new ResizeObserver(() => {
 async function browse(dir) {
   try {
     const b = await api('/api/browse?dir=' + encodeURIComponent(dir ?? ''));
-    $('perr').textContent = ''; $('path').value = b.dir; $('openthis').disabled = !b.git;
+    $('perr').textContent = ''; $('path').value = b.dir; $('openthis').disabled = false;
     $('drives').replaceChildren(...(b.drives.length > 1 ? b.drives : []).map(d => { const x = el('button', d); x.onclick = () => browse(d); return x; }));
     const row = (text, go, git) => { const x = el('button', text, ...(git ? [el('small', 'git project')] : [])); x.onclick = go; return el('li', null, x); };
     $('dirs').replaceChildren(...(b.up ? [row('↑ Parent folder', () => browse(b.up))] : []),

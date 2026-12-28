@@ -10,6 +10,7 @@
   <h1 id="name">Cartography</h1>
   <button id="open">Open project…</button>
   <label id="recwrap" hidden>Showing <select id="rec"></select></label>
+  <details id="repos" hidden><summary id="repsum"></summary><div id="replist"></div></details>
   <span id="status" role="status"></span>
   <span class="gap"></span>
   <div class="seg" role="group" aria-label="Colour files by">
@@ -40,7 +41,7 @@
   <canvas id="line" tabindex="0" role="slider" aria-label="Timeline"></canvas>
 </footer>
 <dialog id="picker">
-  <h2>Open a git project</h2>
+  <h2>Open a git project, or a folder of them</h2>
   <form id="go"><input id="path" aria-label="Folder path" spellcheck="false"><button>Go</button></form>
   <div id="drives"></div><ul id="dirs"></ul>
   <p id="perr" role="alert"></p>

@@ -3,13 +3,14 @@
     serve.py [project] [--port 1705] [--no-open]
 
 GET /api/browse?dir=     folders under dir, for the folder picker
-GET /api/project?path=   name, head and recordings of a git project
-GET /api/events?path=&rec=
+GET /api/project?path=   the repositories in and under a folder, with their recordings
+GET /api/events?path=&repos=a|b&rec=
     One JSON object per line. History first, then {"ready": true}, then new
     events as they happen for as long as the browser stays connected.
     {"reset": true} means history was rewritten under us: discard and start over.
 """
 import argparse
+import heapq
 import json
 import os
 import string
@@ -19,7 +20,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-from gitcore import HERE, GitError, Project, events, git
+from gitcore import HERE, GitError, discover, events, git
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
@@ -46,50 +47,81 @@ def browse(folder):
             "git": os.path.exists(os.path.join(folder, ".git")), "dirs": dirs, "drives": drives}
 
 
-def follow(pr, rid):
-    """Yield events, then None whenever idle, forever. rid '' follows whatever is current."""
-    def pick():
-        if rid:
-            rec = pr.recording(rid)
+def count(pr):
+    return int(git(["rev-list", "--count", "--first-parent", "HEAD"], cwd=pr.top, ok=(0, 128)).strip() or 0)
+
+
+class Source:
+    """One repository on the map: its history, or its live recording if one is running."""
+
+    def __init__(self, rel, pr, rid=""):
+        self.pr, self.rid, self.sig = pr, rid, None
+        # Marked, so it cannot collide with files the outer repository once kept at the same path.
+        self.prefix = f"{rel} (own repo)/" if rel else ""
+        self.rec = self.pick()
+        self.shown = self.rec["tip"] if self.rec else pr.head()
+        self.changed()
+
+    def pick(self):
+        if self.rid:
+            rec = self.pr.recording(self.rid)
             if not rec:
-                raise GitError(f"no recording {rid}")
+                raise GitError(f"no recording {self.rid}")
             return rec
-        recs = pr.recordings()
+        recs = self.pr.recordings()
         return recs[-1] if recs and recs[-1]["active"] else None
 
-    rec = pick()
-    shown = rec["tip"] if rec else pr.head()
-    rec_id = rec and rec["id"]
-    if shown:
-        yield from events(pr, shown)
-    yield {"ready": True, "rec": rec_id}
-    tick = 0
+    def changed(self):
+        """Has HEAD moved since last asked? Two stats, so it can be asked often."""
+        sig = []
+        for name in ("HEAD", os.path.join("logs", "HEAD")):
+            try:
+                sig.append(os.stat(os.path.join(self.pr.git_dir, name)).st_mtime_ns)
+            except OSError:
+                sig.append(0)
+        was, self.sig = self.sig, sig
+        return was != sig
+
+    def history(self):
+        return events(self.pr, self.shown, self.prefix) if self.shown else iter(())
+
+    def news(self):
+        """Events since last time, or None if the past itself was rewritten."""
+        rec = self.pick()
+        if rec:
+            tip = rec["tip"]
+        elif self.rec or not self.changed():        # a recording that went idle holds its last frame
+            return []
+        else:
+            tip = self.pr.head()
+        self.rec = rec or self.rec
+        if tip == self.shown:
+            return []
+        span = f"{self.shown}..{tip}" if self.shown else tip
+        if self.shown:
+            chain = git(["rev-list", "--first-parent", "--parents", span], cwd=self.pr.top, env=self.pr.read_env()).decode().split("\n")
+            if not chain[0] or chain[-2].split()[1:2] != [self.shown]:
+                return None
+        self.shown = tip
+        return list(events(self.pr, span, self.prefix))
+
+
+def follow(sources):
+    """Yield events, then None whenever idle, forever."""
+    yield from heapq.merge(*(s.history() for s in sources), key=lambda e: e["t"])
+    yield {"ready": True, "live": any(s.rec and time.time() - s.rec["updated"] < 900 for s in sources)}
     while True:
         yield None
-        tick += 1
-        now = pick()
-        if now:
-            tip = now["tip"]
-        elif rec_id:                        # the recording went idle; hold the last frame
-            continue
-        elif tick % 8:                      # no recording: watch ordinary commits, about every 2 s
-            continue
-        else:
-            tip = pr.head()
-        if tip == shown:
-            rec_id = now and now["id"]
-            continue
-        chain = git(["rev-list", "--first-parent", f"{shown}..{tip}"] if shown else ["rev-list", "--first-parent", tip],
-                    cwd=pr.top, env=pr.read_env()).split()
-        if shown:
-            parent = git(["rev-list", "--first-parent", "--parents", "-n1", chain[-1].decode()], cwd=pr.top,
-                         env=pr.read_env()).decode().split()[1:2] if chain else []
-            if parent != [shown]:
+        fresh = []
+        for s in sources:
+            new = s.news()
+            if new is None:
                 yield {"reset": True}
                 return
-        yield from events(pr, f"{shown}..{tip}" if shown else tip)
-        shown, rec_id = tip, now and now["id"]
-        yield {"ready": True, "rec": rec_id}
+            fresh += new
+        if fresh:
+            yield from sorted(fresh, key=lambda e: e["t"])
+            yield {"ready": True}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -100,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.headers.get("Sec-Fetch-Site", "none") not in ("none", "same-origin"):
             return self.send_error(403)
         url = urlsplit(self.path)
-        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        q = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
         try:
             if url.path in STATIC:
                 name, kind = STATIC[url.path]
@@ -109,23 +141,26 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/browse":
                 self.json(200, browse(q.get("dir", "")))
             elif url.path == "/api/project":
-                pr = Project(q.get("path", ""))
-                self.json(200, {"path": pr.top, "name": pr.name, "head": pr.head(), "recordings": pr.recordings()})
+                path = q.get("path", "")
+                repos = [{"rel": rel, "name": pr.name, "changes": count(pr), "recordings": pr.recordings()}
+                         for rel, pr in discover(path)]
+                self.json(200, {"path": path, "name": os.path.basename(path.rstrip("/\\")) or path, "repos": repos})
             elif url.path == "/api/events":
-                self.stream(Project(q.get("path", "")), q.get("rec", ""))
+                want = q.get("repos", "").split("|")
+                self.stream([Source(rel, pr, q.get("rec", "")) for rel, pr in discover(q.get("path", "")) if rel in want])
             else:
                 self.send_error(404)
         except (GitError, OSError) as e:
             if not isinstance(e, ConnectionError):
                 self.json(400, {"error": str(e)})
 
-    def stream(self, pr, rid):
+    def stream(self, sources):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
-            for ev in follow(pr, rid):
+            for ev in follow(sources):
                 if ev is None:
                     self.wfile.write(b"\n")         # also how a closed browser tab is noticed
                     self.wfile.flush()
@@ -167,7 +202,8 @@ def main():
     url = f"http://127.0.0.1:{a.port}/"
     if a.project:
         try:
-            START = Project(a.project).top
+            discover(a.project)
+            START = os.path.abspath(a.project).replace("\\", "/")
         except GitError as e:
             sys.exit(str(e))
         url += "#" + quote(START)
