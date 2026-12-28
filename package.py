@@ -14,7 +14,20 @@ FILES = ["codemri.sh", "serve.py", "gitcore.py", "sessions.py", "redact.py", "re
          "web/index.html", "web/app.js", "web/map.js", "web/style.css", "web/logo.jpg", "web/mark.png",
          "test/check_replay.py", "test/check_secrets.py", "test/check_share.py", "test/hook_time.py", "test/list_events.py",
          "test/scan_history.py", "test/shot.mjs"]
-PERSONAL = re.compile(r"(?i)/c/tos|c:[/\\]+tos|" + re.escape(os.path.basename(os.path.expanduser("~"))))
+
+
+def personal():
+    """What must not appear: this machine's own paths and user name, plus any words in personal-words.txt (not in git)."""
+    up = os.path.dirname(HERE).replace("\\", "/")
+    words = [os.path.basename(os.path.expanduser("~")), up, up.replace("/", "\\"), re.sub(r"^([A-Za-z]):", lambda m: "/" + m[1].lower(), up)]
+    try:
+        with open(os.path.join(HERE, "personal-words.txt"), encoding="utf-8") as f:
+            words += [w.strip() for w in f if w.strip()]
+    except FileNotFoundError:
+        print("Note: no personal-words.txt, so only this machine's paths and user name are checked for.")
+    return re.compile("|".join(re.escape(w) for w in words if len(w) > 2), re.I)
+
+
 START = """## Getting started
 
 You need [Git](https://git-scm.com) and [Python](https://www.python.org) 3.9 or later. There is nothing to install.
@@ -41,13 +54,14 @@ def readme():
 
 
 def main():
+    bad = personal()
     items = {f: open(os.path.join(HERE, f), "rb").read() for f in FILES}
     items["README.md"] = readme().encode()
     for name, data in items.items():
         if name.endswith((".jpg", ".png")):
             continue
         for n, line in enumerate(data.decode("utf-8").splitlines(), 1):
-            if PERSONAL.search(line):
+            if bad.search(line):
                 sys.exit(f"Not written: {name}:{n} looks personal: {line.strip()[:100]}")
     extra = [f for f in glob.glob(os.path.join(HERE, "*.py")) if os.path.basename(f) not in [*FILES, "package.py"]]
     if extra:
