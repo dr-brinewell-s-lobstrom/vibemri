@@ -1,4 +1,4 @@
-"""Records Claude Code's file changes as they happen.
+"""Records Claude Code's work as it happens: prompts, files read, files changed.
 
     record.py hook                 called by Claude Code, with the hook event on stdin
     record.py wire <folder>        add the hooks to <folder>/.claude/settings.local.json
@@ -11,6 +11,7 @@ puts its own failures in recordings/errors.log.
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -18,10 +19,11 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from gitcore import LIVE_MAIL, STORE, GitError, Project, discover, git
+from sessions import JOURNAL, agent_label, model_name, native, shell_reads
 
 FILE_TOOLS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 SHELL_TOOLS = ("Bash", "PowerShell")
-MATCHER = "|".join([*FILE_TOOLS, *SHELL_TOOLS])
+MATCHER = "|".join([*FILE_TOOLS, *SHELL_TOOLS, "Read"])
 BIG = 5 * 1024 * 1024           # untracked files above this are left out: shell output, datasets, builds
 QUIET = ["-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "core.safecrlf=false"]
 
@@ -130,34 +132,65 @@ def repositories(folder, fresh):
     return found
 
 
-def hook(ev):
-    tool, given, cwd = ev.get("tool_name", ""), ev.get("tool_input") or {}, ev.get("cwd") or "."
-    who = f"{ev.get('agent_type', 'agent')} {str(ev['agent_id'])[:4]}" if ev.get("agent_id") else "Claude"
+def note(**entry):
+    os.makedirs(STORE, exist_ok=True)
+    with open(JOURNAL, "ab") as f:                          # one write per entry, so parallel hooks do not interleave
+        f.write(json.dumps(dict(entry, t=time.time()), ensure_ascii=False).encode("utf-8", "replace") + b"\n")
+
+
+def author(ev):
+    """A subagent by its task; the main thread by its model, which only the session file states."""
+    log = ev.get("transcript_path") or ""
+    if ev.get("agent_id"):
+        return agent_label(os.path.join(log[:-6], "subagents", f"agent-{ev['agent_id']}.meta.json"),
+                           f"{ev.get('agent_type', 'agent')} {str(ev['agent_id'])[:4]}")
     try:
-        if tool in FILE_TOOLS:
+        with open(log, "rb") as f:
+            f.seek(max(0, os.path.getsize(log) - 300_000))
+            return model_name(re.findall(rb'"model":"(claude-[^"]+)"', f.read())[-1].decode())
+    except (OSError, IndexError):
+        return "Claude"
+
+
+def hook(ev):
+    kind, tool, given = ev.get("hook_event_name", ""), ev.get("tool_name", ""), ev.get("tool_input") or {}
+    cwd, sid = ev.get("cwd") or ".", ev.get("session_id", "")
+    try:
+        if kind in ("SessionStart", "UserPromptSubmit"):    # whatever changed since the last event was not this session
+            everywhere(repositories(cwd, kind == "SessionStart"), "Outside Claude", "Changed between prompts", "")
+            if kind == "UserPromptSubmit" and (ev.get("prompt") or "").strip():
+                note(k="prompt", sid=sid, cwd=cwd, text=ev["prompt"][:6000])
+        elif tool == "Read":
+            note(k="read", sid=sid, path=native(given["file_path"], cwd), who=author(ev))
+        elif tool in FILE_TOOLS:
             path = os.path.join(cwd, given[FILE_TOOLS[tool]])
             pr = Project(os.path.dirname(path))
             rel = pr.prefix + os.path.basename(path)
             if not ignored(pr, rel):                        # .env and friends stay out of the store
-                record(pr, who, f"{tool} {rel}", rel)
-        else:
-            msg = f"{tool}: {given.get('description') or 'shell command'}" if tool else None
-            with ThreadPoolExecutor(8) as pool:
-                list(pool.map(lambda pr: record(pr, who, msg), repositories(cwd, not tool)))
+                record(pr, author(ev), f"{tool} {rel}", sid, rel)
+        elif tool in SHELL_TOOLS:
+            who = author(ev)
+            for path in shell_reads(given.get("command"), cwd):
+                note(k="read", sid=sid, path=path, who=who)
+            everywhere(repositories(cwd, False), who, f"{tool}: {given.get('description') or 'shell command'}", sid)
     except GitError as e:
         if "git project" not in str(e):                     # not a git project: nothing to record
             raise
 
 
-def record(pr, who, msg, rel=None):
+def everywhere(prs, who, msg, sid):
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda pr: record(pr, who, msg, sid), prs))
+
+
+def record(pr, who, msg, sid, rel=None):
     os.makedirs(os.path.join(pr.store, "objects"), exist_ok=True)
     env = pr.env()
     with Lock(os.path.join(pr.store, "lock")):
         recs = pr.recordings()
         rec = recs[-1] if recs and recs[-1]["active"] else begin(pr, env, rel)
-        if msg:
-            update(pr, env, [rel] if rel else changed(pr, env))
-            commit(pr, env, rec, who, msg)
+        update(pr, env, [rel] if rel else changed(pr, env))
+        commit(pr, env, rec, who, msg + (f"\n\nSession: {sid}" if sid else ""))
 
 
 def wire(target, on):
@@ -179,7 +212,8 @@ def wire(target, on):
             del hooks[name]
     if on:
         run = {"type": "command", "command": f'"{sys.executable.replace(chr(92), "/")}" "{me}" hook', "timeout": 60}
-        hooks.setdefault("SessionStart", []).append({"hooks": [run]})
+        for name in ("SessionStart", "UserPromptSubmit"):
+            hooks.setdefault(name, []).append({"hooks": [run]})
         hooks.setdefault("PostToolUse", []).append({"matcher": MATCHER, "hooks": [run]})
     if not hooks:
         del conf["hooks"]

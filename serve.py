@@ -3,9 +3,9 @@
     serve.py [project] [--port 1705] [--no-open]
 
 GET /api/browse?dir=     folders under dir, for the folder picker
-GET /api/project?path=   the repositories in and under a folder, with their recordings
-GET /api/events?path=&repos=a|b&rec=
-    One JSON object per line. History first, then {"ready": true}, then new
+GET /api/project?path=   the repositories in and under a folder
+GET /api/events?path=&repos=a|b
+    One JSON object per line: prompts, reads and changes. History first, then {"ready": true}, then new
     events as they happen for as long as the browser stays connected.
     {"reset": true} means history was rewritten under us: discard and start over.
 """
@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 from gitcore import HERE, GitError, discover, events, git
+from sessions import Context
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
@@ -52,24 +53,19 @@ def count(pr):
 
 
 class Source:
-    """One repository on the map: its history, or its live recording if one is running."""
+    """One repository on the map: its commits, with every recording spliced in where it happened.
 
-    def __init__(self, rel, pr, rid=""):
-        self.pr, self.rid, self.sig = pr, rid, None
+    While a recording ran it is the finer account, so commits made during it are not
+    replayed; the first commit after it appears as whatever changed since its last frame.
+    """
+
+    def __init__(self, rel, pr):
+        self.pr = pr
         # Marked, so it cannot collide with files the outer repository once kept at the same path.
         self.prefix = f"{rel} (own repo)/" if rel else ""
-        self.rec = self.pick()
-        self.shown = self.rec["tip"] if self.rec else pr.head()
-        self.changed()
-
-    def pick(self):
-        if self.rid:
-            rec = self.pr.recording(self.rid)
-            if not rec:
-                raise GitError(f"no recording {self.rid}")
-            return rec
-        recs = self.pr.recordings()
-        return recs[-1] if recs and recs[-1]["active"] else None
+        self.sig = self.shown = None
+        self.main, self.tips = -1, {}               # position in self.chain; how far into each recording
+        self.read_chain()
 
     def changed(self):
         """Has HEAD moved since last asked? Two stats, so it can be asked often."""
@@ -82,45 +78,70 @@ class Source:
         was, self.sig = self.sig, sig
         return was != sig
 
-    def history(self):
-        return events(self.pr, self.shown, self.prefix) if self.shown else iter(())
+    def read_chain(self):
+        """[(sha, time)] along the main line. False if what was already shown is no longer in it."""
+        self.changed()
+        old = self.chain[self.main] if self.main >= 0 else None
+        out = git(["log", "--first-parent", "--reverse", "--format=%H %ct", "HEAD", "--"], cwd=self.pr.top, ok=(0, 128)).decode()
+        self.chain = [(r.split()[0], int(r.split()[1])) for r in out.splitlines()]
+        self.where = {sha: i for i, (sha, _) in enumerate(self.chain)}
+        return old is None or (self.main < len(self.chain) and self.chain[self.main] == old)
+
+    def times(self):
+        return [t for _, t in self.chain]
+
+    def run(self, start, tip):
+        """Events from `start` (exclusive) to `tip`, joined on to whatever is on screen."""
+        join = self.shown if self.shown != start else None
+        self.shown = tip
+        return events(self.pr, f"{start}..{tip}" if start else tip, self.prefix, join)
+
+    def commits(self, last):
+        if last > self.main:
+            start = self.chain[self.main][0] if self.main >= 0 else None
+            self.main = last
+            yield from self.run(start, self.chain[last][0])
+
+    def pending(self):
+        for rec in self.pr.recordings():
+            if not rec["events"] or self.tips.get(rec["id"]) == rec["tip"]:
+                continue
+            if rec["id"] not in self.tips:
+                at = self.where.get(rec["base"], -1)
+                if rec["base"] and at < 0:
+                    continue                        # recorded on history that has since been rewritten
+                yield from self.commits(at)
+            start, self.tips[rec["id"]] = self.tips.get(rec["id"], rec["base"]), rec["tip"]
+            yield from self.run(start or None, rec["tip"])
+            while self.main + 1 < len(self.chain) and self.chain[self.main + 1][1] <= rec["updated"]:
+                self.main += 1
+        yield from self.commits(len(self.chain) - 1)
 
     def news(self):
         """Events since last time, or None if the past itself was rewritten."""
-        rec = self.pick()
-        if rec:
-            tip = rec["tip"]
-        elif self.rec or not self.changed():        # a recording that went idle holds its last frame
-            return []
-        else:
-            tip = self.pr.head()
-        self.rec = rec or self.rec
-        if tip == self.shown:
-            return []
-        span = f"{self.shown}..{tip}" if self.shown else tip
-        if self.shown:
-            chain = git(["rev-list", "--first-parent", "--parents", span], cwd=self.pr.top, env=self.pr.read_env()).decode().split("\n")
-            if not chain[0] or chain[-2].split()[1:2] != [self.shown]:
-                return None
-        self.shown = tip
-        return list(events(self.pr, span, self.prefix))
+        if self.changed() and not self.read_chain():
+            return None
+        return list(self.pending())
 
 
-def follow(sources):
+def follow(folder, sources):
     """Yield events, then None whenever idle, forever."""
-    yield from heapq.merge(*(s.history() for s in sources), key=lambda e: e["t"])
-    yield {"ready": True, "live": any(s.rec and time.time() - s.rec["updated"] < 900 for s in sources)}
+    ctx = Context(folder, sources)
+    yield from heapq.merge(ctx.events, *((ctx.link(e) for e in s.pending()) for s in sources), key=lambda e: e["c"])
+    recent = [r["updated"] for s in sources for r in s.pr.recordings() if r["events"]]
+    yield {"ready": True, "live": bool(recent) and time.time() - max(recent) < 900}
     while True:
         yield None
-        fresh = []
+        fresh = ctx.news()
         for s in sources:
             new = s.news()
             if new is None:
                 yield {"reset": True}
                 return
-            fresh += new
+            fresh += [ctx.link(e) for e in new]
         if fresh:
-            yield from sorted(fresh, key=lambda e: e["t"])
+            fresh += ctx.release(fresh)
+            yield from sorted(fresh, key=lambda e: (e["c"], e.get("k") != "prompt"))
             yield {"ready": True}
 
 
@@ -142,25 +163,26 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(200, browse(q.get("dir", "")))
             elif url.path == "/api/project":
                 path = q.get("path", "")
-                repos = [{"rel": rel, "name": pr.name, "changes": count(pr), "recordings": pr.recordings()}
+                repos = [{"rel": rel, "name": pr.name, "changes": count(pr)}
                          for rel, pr in discover(path)]
                 self.json(200, {"path": path, "name": os.path.basename(path.rstrip("/\\")) or path, "repos": repos})
             elif url.path == "/api/events":
                 want = q.get("repos", "").split("|")
-                self.stream([Source(rel, pr, q.get("rec", "")) for rel, pr in discover(q.get("path", "")) if rel in want])
+                folder = q.get("path", "")
+                self.stream(folder, [Source(rel, pr) for rel, pr in discover(folder) if rel in want])
             else:
                 self.send_error(404)
         except (GitError, OSError) as e:
             if not isinstance(e, ConnectionError):
                 self.json(400, {"error": str(e)})
 
-    def stream(self, sources):
+    def stream(self, folder, sources):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
-            for ev in follow(sources):
+            for ev in follow(folder, sources):
                 if ev is None:
                     self.wfile.write(b"\n")         # also how a closed browser tab is noticed
                     self.wfile.flush()

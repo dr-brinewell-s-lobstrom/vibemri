@@ -172,23 +172,50 @@ def same_path(rest):
 
 HUNK = re.compile(rb"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
-LOG = ["-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "log.showRoot=true",
-       "log", "--reverse", "--first-parent", "--diff-merges=first-parent", "-p", "-U0", "-M", "--inter-hunk-context=0",
-       "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--no-notes", "--encoding=UTF-8",
-       "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s"]
+DIFF = ["-p", "-U0", "-M", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short",
+        "--src-prefix=a/", "--dst-prefix=b/"]
+CONF = ["-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "log.showRoot=true"]
+HEAD = "--format=%x01%H%x1f%an%x1f%ae%x1f%ct%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x1e)%x1f%(trailers:key=Session,valueonly,separator=%x1e)%x1f%s"
+LOG = ["log", "--reverse", "--first-parent", "--diff-merges=first-parent", "--no-notes", "--encoding=UTF-8", HEAD]
 
 
-def events(project, span, prefix=""):
+def header(row):
+    """A commit as an event. `who` is whoever wrote the change: Claude, by model, when the commit says so; `by` signed it."""
+    sha, by, mail, t, helpers, sid, msg = row.decode("utf-8", "replace").split("\x1f", 6)
+    live = mail == LIVE_MAIL
+    ai = [h.split("<")[0].strip() for h in helpers.split("\x1e") if "claude" in h.lower()]
+    return {"id": sha, "who": by if live or not ai else ai[0], "by": None if live else by, "t": int(t), "c": int(t),
+            "msg": msg, "live": live, "sid": sid, "ch": []}
+
+
+def events(project, span, prefix="", first_from=None):
     """Yield one event per commit in `span` (a revision or a..b), oldest first.
 
-    {id, who, t, msg, live, merge, ch: [{p, op: A|M|D|R, from?, bin?, h: [[new_start, removed, added], ...]}]}
+    {id, who, by, t, msg, live, ch: [{p, op: A|M|D|R, from?, bin?, h: [[new_start, removed, added], ...]}]}
     `prefix` goes in front of every path, to place a nested repository on a larger map.
+    `first_from` is the state on screen when it is not the first commit's parent: that
+    commit is then shown as the difference from there.
     Hunks carry both sides as line profiles, so each event can be applied and undone exactly.
     """
-    p = subprocess.Popen(["git", *LOG, span, "--"], cwd=project.top, env=project.read_env(),
+    skip = None
+    if first_from:
+        top = git([*CONF, "log", "--first-parent", "--no-notes", "--encoding=UTF-8", "--no-patch", HEAD.replace("%x01", ""), span, "--"],
+                  cwd=project.top, env=project.read_env()).rstrip(b"\n").split(b"\n")
+        if not top[-1]:
+            return
+        ev = header(top[-1])
+        skip = ev["id"]
+        yield from parse(project, ["diff", *DIFF, first_from, skip, "--"], prefix, ev)
+    for ev in parse(project, [*LOG, *DIFF, span, "--"], prefix):
+        if ev["id"] != skip:
+            yield ev
+
+
+def parse(project, args, prefix, ev=None):
+    p = subprocess.Popen(["git", *CONF, *args], cwd=project.top, env=project.read_env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          creationflags=NO_WINDOW, bufsize=1 << 20)
-    ev = ch = None
+    ch = None
 
     def placed(ev):
         if prefix:
@@ -205,9 +232,7 @@ def events(project, span, prefix=""):
             if row[:1] == b"\x01":
                 if ev:
                     yield placed(ev)
-                sha, parents, who, mail, t, msg = row[1:].decode("utf-8", "replace").split("\x1f", 5)
-                ev = {"id": sha, "who": who, "t": int(t), "msg": msg, "live": mail == LIVE_MAIL,
-                      "merge": len(parents.split()) > 1, "ch": []}
+                ev = header(row[1:])
                 ch = None
             elif row.startswith(b"diff --git "):
                 ch = {"p": same_path(row[11:]), "op": "M", "h": []}

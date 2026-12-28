@@ -172,7 +172,7 @@ class Context:
     def __init__(self, folder, sources):
         self.folder = os.path.normcase(os.path.abspath(folder)).replace("\\", "/")
         self.places = sorted(((os.path.normcase(s.pr.top).replace("\\", "/") + "/", s.prefix) for s in sources), key=lambda p: -len(p[0]))
-        self.turns, self.pos, self.known = {}, 0, set()     # sid -> [[t, id, cwd, text]] in time order
+        self.turns, self.pos, self.held = {}, 0, {}         # turns: sid -> [[t, id, cwd, text, key]] in time order
         acts, windows = [], []
         journal = self.journal()
         since = {}
@@ -281,10 +281,23 @@ class Context:
             if j["k"] == "prompt":
                 row = self.turn(j["sid"], j["t"], j["cwd"], j["text"])
                 c = os.path.normcase(j["cwd"]).replace("\\", "/")
-                if row and (c == self.folder or c.startswith(self.folder + "/") or self.folder.startswith(c + "/")):
-                    out.append({"k": "prompt", "t": row[0], "c": row[0], "id": row[1], "turn": row[1], "text": row[3], "n": None, "ch": []})
+                if row:
+                    e = {"k": "prompt", "t": row[0], "c": row[0], "id": row[1], "turn": row[1], "text": row[3], "n": None, "ch": []}
+                    if c == self.folder or c.startswith(self.folder + "/"):
+                        out.append(e)
+                    else:
+                        self.held[row[1]] = e       # given elsewhere: shown if and when it reaches this map
             else:
                 e = self.act(j["t"], j["k"], j["path"], j["who"], j["sid"])
                 if e:
                     out.append(e)
+        return out
+
+    def release(self, fresh):
+        out = []
+        for e in fresh:
+            p = self.held.pop(e.get("turn"), None)
+            if p:
+                p["c"] = min(x["c"] for x in fresh)
+                out.append(p)
         return out

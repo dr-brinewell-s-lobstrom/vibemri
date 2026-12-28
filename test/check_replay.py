@@ -1,14 +1,15 @@
 """Replays a project's events and compares the result with git's own copy of the files.
 
-    python test/check_replay.py <project> [recording id]
+    python test/check_replay.py <project>
 
-Checks the final state against the tip, then undoes everything and expects nothing left.
+Checks the final state against the last commit or recorded change, then undoes everything and expects nothing left.
 """
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from gitcore import Project, events, git, profile  # noqa: E402
+from gitcore import Project, git, profile  # noqa: E402
+from serve import Source  # noqa: E402
 
 
 def pairs(s):
@@ -35,8 +36,9 @@ def step(files, ev, back):
 
 
 pr = Project(sys.argv[1])
-tip = pr.recording(sys.argv[2])["tip"] if len(sys.argv) > 2 else pr.head()
-evs, files = list(events(pr, tip)), {}
+src = Source("", pr)
+evs, files = list(src.pending()), {}
+tip = src.shown
 for e in evs:
     step(files, e, False)
 env = pr.read_env()
