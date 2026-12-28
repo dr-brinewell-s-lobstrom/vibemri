@@ -56,7 +56,7 @@ Boxes grow with line count up to 500 lines, then with its square root, so vendor
 | Claude Code hooks | the same, live, and kept | `record.py` |
 | `serve.py` | merges them, streams them to the page | `web/` draws: `map.js` state and layout, `app.js` playback |
 
-- **Past commits are tied to prompts** by finding the one session whose commit command was running at that second. No match, or two, means no link.
+- **Past commits are tied to prompts** by finding the one session whose commit command was running at that second. No match, or two, means no link. A commit whose message has a `Session: <id>` line is linked by that instead.
 - **Shell reads** (`cat`, `head`, `sed -n`, `grep` ...) are recognised from the command text: a cautious guess that misses some.
 - **Recordings are git commits in a private object store** under `recordings/`, chained onto the project's own history. The project's `.git` is read, never written. A recording needs its project's repository to replay: if that is deleted, or its history rewritten and garbage-collected, the recording goes with it.
 - Recordings are spliced into history where they happened. While one ran, its fine-grained edits replace the commits made in that time. Four idle hours close a recording.

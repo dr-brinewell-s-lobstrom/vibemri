@@ -267,7 +267,9 @@ class Context:
 
     def link(self, ev):
         sid = ev.pop("sid", "")
-        ev["turn"] = (self.at(sid, ev["c"] + 1) if sid else None) if ev["live"] else self.by_commit(ev["c"])
+        # A commit may name its session outright ("Session: <id>" in the message); otherwise go by the clock.
+        turn = self.at(sid, ev["c"] + 1) if sid else None
+        ev["turn"] = turn if turn or ev["live"] else self.by_commit(ev["c"])
         return ev
 
     # -- live
