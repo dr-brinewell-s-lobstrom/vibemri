@@ -32,7 +32,7 @@ Playback never skips. At any speed each prompt, edit, change and push has the sc
 | Cream curve | from a document to code changed after it |
 | `×N` on a cursor | one commit touching N files |
 | White flare, flag on the timeline | a push; the link to the published repository appears from the first one on |
-| Total changes | shading by how often each file has ever changed |
+| Total changes | shading by how often each file has changed so far; the area list adds up every change so far (in Activity, the last 20) |
 
 **Curves show order, not proof.** A cream curve means "read or edited earlier under the same prompt" (the last three documents), not that the document caused the change.
 

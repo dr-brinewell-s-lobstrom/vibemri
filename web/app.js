@@ -9,12 +9,12 @@ const REACH = .35;                              // share of an event spent getti
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let share = localStorage.codemri === 'share', resume = null;
-let pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
+let totals, pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
 const cam = { x: 0, y: 0, z: 1, auto: true }, view = { w: 1, h: 1, dpr: 1 };
 const map = $('map'), g = map.getContext('2d'), line = $('line'), lg = line.getContext('2d');
 
 function reset() {
-  pushes = []; turns = new Map(); cards = []; shownTurn = shownChange = null; $('prompts').replaceChildren();
+  totals = new Map(); pushes = []; turns = new Map(); cards = []; shownTurn = shownChange = null; $('prompts').replaceChildren();
   world = new World(); evs = []; agents = new Map(); T = 0; total = 0; done = 0; playing = false; live = false; ready = false;
   picked = hovered = null; cam.auto = true; stir(); panel();
 }
@@ -102,11 +102,15 @@ const api = async url => { const r = await fetch(url), j = await r.json(); if (!
 
 const upto = t => { let a = 0, b = evs.length; while (a < b) { const m = (a + b) >> 1; evs[m].a <= t ? a = m + 1 : b = m; } return a; };
 
+const areaOf = path => { const p = path.split('/'); return p.length > 1 ? p.slice(0, Math.min(2, p.length - 1)).join('/') : 'top level'; };
+// Running totals go by where a file was when it changed, so moving it later takes nothing away from an area.
+function tally(e, sign) { for (const c of e.ch) { const k = areaOf(c.p), n = (totals.get(k) ?? 0) + sign * churn(c); n ? totals.set(k, n) : totals.delete(k); } }
+
 function moveTo(t) {
   T = Math.max(0, Math.min(total, t));
   const want = upto(T), jump = Math.abs(want - done) > 40;
-  while (done < want) world.step(evs[done], done++, false);
-  while (done > want) world.step(evs[--done], done, true);
+  while (done < want) { tally(evs[done], 1); world.step(evs[done], done++, false); }
+  while (done > want) { world.step(evs[--done], done, true); tally(evs[done], -1); }
   if (jump) world.ghosts = [];
   stir();
 }
@@ -361,9 +365,10 @@ function panel() {
       $('files').append(el('li', null, name, el('b', { A: 'new ', D: 'deleted ', R: 'moved ' }[c.op] ?? ''), el('b', c.bin ? 'binary' : `+${a} −${r}`)));
     }
     if (all.length > 7) $('files').append(el('li', `and ${all.length - 7} more`));
-    const by = new Map();
+    const by = wear ? totals : new Map();
+    $('scope').textContent = wear ? 'all changes so far' : 'last 20 changes';
     const near = []; for (let i = at.lc; i >= 0 && near.length < 20; i = i ? evs[i - 1].lc : -1) near.push(evs[i]);
-    for (const x of near) for (const c of x.ch) { const p = (c.f?.path ?? c.p).split('/'); const k = p.length > 1 ? p.slice(0, Math.min(2, p.length - 1)).join('/') : 'top level'; by.set(k, (by.get(k) ?? 0) + churn(c)); }
+    if (!wear) for (const x of near) for (const c of x.ch) { const k = areaOf(c.f?.path ?? c.p); by.set(k, (by.get(k) ?? 0) + churn(c)); }
     const rank = [...by].sort((a, b) => b[1] - a[1]).slice(0, 8);
     for (const [k, v] of rank) { const bar = el('i'); bar.style.width = v / rank[0][1] * 100 + '%'; $('areas').append(el('li', null, el('div', null, el('span', k), el('b', v.toLocaleString())), bar)); }
   }
@@ -412,7 +417,7 @@ function watchedBy(others) {                    // reloads from the server, whic
 }
 $('modeP').onclick = () => watchedBy(false); $('modeS').onclick = () => watchedBy(true);
 audience();
-const mode = w => { wear = w; $('modeA').setAttribute('aria-pressed', !w); $('modeW').setAttribute('aria-pressed', w); legend(); stir(); };
+const mode = w => { wear = w; $('modeA').setAttribute('aria-pressed', !w); $('modeW').setAttribute('aria-pressed', w); legend(); panel(); stir(); };
 $('modeA').onclick = () => mode(false); $('modeW').onclick = () => mode(true);
 
 addEventListener('keydown', e => {
@@ -484,4 +489,4 @@ $('go').onsubmit = e => { e.preventDefault(); browse($('path').value); };
 const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); if (p) load(p); else $('open').click(); };
 addEventListener('hashchange', fromHash);
 reset(); legend(); requestAnimationFrame(frame); fromHash();
-window.codemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, get evs() { return evs; }, get turns() { return turns; }, seek, jumpTo };   // for test/
+window.codemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, get evs() { return evs; }, get turns() { return turns; }, get totals() { return totals; }, seek, jumpTo };   // for test/
