@@ -10,7 +10,7 @@ RULES = [  # (what it is, pattern); a group named `s` is the part to remove, oth
     ("Discord token", r"\b[MNO][A-Za-z\d_-]{23,27}\.[\w-]{6}\.[\w-]{27,}"),
     ("password in a URL", r"\b[a-z][a-z0-9+.-]*://[^\s/:@]*:(?P<s>[^\s/@]+)@"),
     ("authorization header", r"(?i)\b(?:bearer|basic)\s+(?P<s>[A-Za-z0-9._~+/=-]{12,})"),
-    ("named secret", r"""(?i)\b[\w-]*(?:passw(?:or)?d|passphrase|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key|token|credential)s?["']?\s*(?:=|:|\bis\b)\s*["']?(?P<s>[^\s"',;)]{4,})"""),
+    ("named secret", r"""(?i)\b[\w-]*(?:passw(?:or)?d|passphrase|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key|token|credential)s?["']?\s*(?:=|:|\bis\b)\s*["']?(?!\[removed)(?P<s>[^\s"',;)]{4,})"""),
     ("password option", r"""(?i)(?:--password|--pass|--token|sshpass -p)[= ]["']?(?P<s>[^\s"']+)"""),
     ("user@host", r"\b[\w.-]+@(?:\d{1,3}(?:\.\d{1,3}){3}|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})\b"),
     ("public IP address", r"\b(?!(?:10|127|0)\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|255\.)(?:[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])(?:\.(?:\d{1,2}|1\d\d|2[0-4]\d|25[0-5])){3}\b(?!\.\d)"),
