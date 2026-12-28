@@ -125,7 +125,8 @@ class Source:
             link, label = self.pr.web_address(remote)
             a, b = self.where.get(old, -1), self.where.get(new)
             yield {"k": "push", "t": t, "c": t, "repo": self.rel, "at": self.prefix.rstrip("/"), "branch": branch, "home": link, "label": label,
-                   "link": f"{link}/commit/{new}" if link and link.startswith("https://github.com/") else link,
+                   # A push whose commit has since been rewritten away may have no page left: link to the repository.
+                   "link": f"{link}/commit/{new}" if b is not None and link and link.startswith("https://github.com/") else link,
                    "commits": b - a if b is not None and (a >= 0 or not old.strip("0")) else None, "first": not self.pushed, "ch": []}
             self.pushed.add(p)
 
