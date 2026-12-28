@@ -385,7 +385,9 @@ function panel() {
     $('pushlink').textContent = newest.link === newest.home ? newest.label : 'View what was pushed'; if (newest.link) $('pushlink').href = newest.link; else $('pushlink').removeAttribute('href');
   }
   $('pick').hidden = !picked;
+  $('reveal').hidden = share;                   // a folder window has no place in a recording
   if (picked) {
+    if ($('pickname').textContent !== picked.path) $('revealed').textContent = '';
     $('pickname').textContent = picked.path;
     $('pickinfo').textContent = `${plural(lineCount(picked.text), 'line')}, ${plural(picked.hist.length, 'change')} so far`;
     $('hist').replaceChildren(...picked.hist.slice(-200).reverse().map(i => { const b = el('button', evs[i].msg, el('small', `${evs[i].who}, ${stamp(evs[i].t)}`)); b.setAttribute('aria-current', i === at?.lc); b.onclick = () => jumpTo(i); return el('li', null, b); }));
@@ -421,6 +423,17 @@ function watchedBy(others) {                    // reloads from the server, whic
 }
 $('modeP').onclick = () => watchedBy(false); $('modeS').onclick = () => watchedBy(true);
 audience();
+async function reveal(f) {                       // opens the folder with the file selected; never the file
+  if (!f || share) return;
+  const say = t => { $('revealed').textContent = t; };
+  say('');
+  try {
+    const r = await fetch('/api/reveal', { method: 'POST', body: JSON.stringify({ path: project, file: f.path }) });
+    if (!r.ok) say((await r.json()).error);
+  } catch { say('The CodeMRI server is not responding.'); }
+}
+$('reveal').onclick = () => reveal(picked);
+map.ondblclick = () => reveal(hovered);
 const mode = w => { wear = w; $('modeA').setAttribute('aria-pressed', !w); $('modeW').setAttribute('aria-pressed', w); legend(); panel(); stir(); };
 $('modeA').onclick = () => mode(false); $('modeW').onclick = () => mode(true);
 

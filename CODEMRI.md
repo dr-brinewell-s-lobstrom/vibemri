@@ -18,7 +18,7 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 
 A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest).
 
-Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; click a prompt to go to it.
+Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; double-click it (or *Show in folder*) to open its folder with the file selected. The file itself is never opened, and this is off in Share; click a prompt to go to it.
 
 Playback never skips. At any speed each prompt, edit, change and push has the screen for at least 34 ms, so a 30 fps recording has a frame of every one; dense stretches at 64x therefore run slower than 64x. Only file reads can share a frame, and all of them are drawn.
 

@@ -1,7 +1,8 @@
-"""CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes.
+"""CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes, never runs a project's files.
 
     serve.py [project] [--port 2001] [--no-open] [--share]
 
+POST /api/reveal         {path, file}: show a file in the file manager; from CodeMRI's own page only
 GET /api/browse?dir=     folders under dir, for the folder picker
 GET /api/project?path=   the repositories in and under a folder
 GET /api/events?path=&repos=a|b&mode=private|share
@@ -15,6 +16,7 @@ import json
 import os
 import re
 import string
+import subprocess
 import sys
 import time
 import webbrowser
@@ -161,6 +163,25 @@ def follow(folder, sources):
             yield {"ready": True}
 
 
+def reveal(folder, shown):
+    """Open the file manager on the folder holding a file, with the file selected. The file itself is never opened."""
+    for rel, pr in sorted(discover(folder), key=lambda r: -len(r[0])):
+        prefix = f"{rel} (own repo)/" if rel else ""
+        if not shown.startswith(prefix):
+            continue
+        top, full = os.path.normpath(pr.top), os.path.normpath(os.path.join(pr.top, shown[len(prefix):]))
+        if not os.path.normcase(full).startswith(os.path.normcase(top) + os.sep) or '"' in full:
+            raise GitError("That path is outside the project.")
+        if not os.path.lexists(full):
+            raise GitError("Not on disk now: it has since been moved or deleted.")
+        if os.name == "nt":                         # explorer reads its own command line, so the quotes go exactly here
+            subprocess.Popen(f'explorer.exe /select,"{full}"')
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(full)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+    raise GitError("That file is not in this project.")
+
+
 class Share:
     """Makes events fit for other people's eyes. What was pushed is public already; everything
     else keeps its shape (where, when, how much) and loses its words."""
@@ -226,6 +247,20 @@ class Handler(BaseHTTPRequestHandler):
         except (GitError, OSError) as e:
             if not isinstance(e, ConnectionError):
                 self.json(400, {"error": str(e)})
+
+    def do_POST(self):
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}") or \
+                self.headers.get("Sec-Fetch-Site") != "same-origin" or self.path != "/api/reveal" or LOCKED:
+            return self.send_error(403)
+        try:
+            q = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 100_000)))
+            reveal(str(q["path"]), str(q["file"]))
+            self.json(200, {})
+        except (GitError, OSError) as e:
+            self.json(400, {"error": str(e)})
+        except (ValueError, KeyError, TypeError):
+            self.send_error(400)
 
     def stream(self, folder, sources, share):
         self.send_response(200)
