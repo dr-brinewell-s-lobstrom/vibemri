@@ -270,6 +270,8 @@ class Context:
         # A commit may name its session outright ("Session: <id>" in the message); otherwise go by the clock.
         turn = self.at(sid, ev["c"] + 1) if sid else None
         ev["turn"] = turn if turn or ev["live"] else self.by_commit(ev["c"])
+        if ev["turn"]:                                      # git keeps whole seconds: never sort a change ahead of its own prompt
+            ev["c"] = max(ev["c"], int(ev["turn"].rsplit("-", 1)[1]) / 1000 + .001)
         return ev
 
     # -- live
