@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartography</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<body>
+<header>
+  <h1 id="name">Cartography</h1>
+  <button id="open">Open project…</button>
+  <label id="recwrap" hidden>Showing <select id="rec"></select></label>
+  <span id="status" role="status"></span>
+  <span class="gap"></span>
+  <div class="seg" role="group" aria-label="Colour files by">
+    <button id="modeA" aria-pressed="true">Activity</button><button id="modeW" aria-pressed="false">Total changes</button>
+  </div>
+  <button id="fit" title="Fit the whole map (F)">Fit map</button>
+</header>
+<main>
+  <div id="stage"><canvas id="map" aria-label="Map of the project's files"></canvas><div id="tip" hidden></div>
+    <div id="legend"></div></div>
+  <aside>
+    <section id="now"><h2 id="msg">No project open</h2><p id="by"></p><p id="sums"></p><ul id="files"></ul></section>
+    <section><h3>Lines changed by area <small>last 20 changes</small></h3><ul id="areas"></ul></section>
+    <section id="pick" hidden><h3><span id="pickname"></span><button id="unpick" aria-label="Clear selection">✕</button></h3>
+      <p id="pickinfo"></p><ol id="hist"></ol></section>
+  </aside>
+</main>
+<footer>
+  <div id="ctl">
+    <button id="start" title="Go to start (Home)" aria-label="Go to start">⏮</button>
+    <button id="prev" title="Previous change (←)" aria-label="Previous change">◀</button>
+    <button id="play" title="Play or pause (Space)" aria-label="Play">▶</button>
+    <button id="next" title="Next change (→)" aria-label="Next change">▶</button>
+    <select id="speed" title="Playback speed (↑ ↓)" aria-label="Playback speed"></select>
+    <button id="live" title="Go to the latest change and follow new ones (End)"><i></i>Live</button>
+    <span id="when"></span>
+  </div>
+  <canvas id="line" tabindex="0" role="slider" aria-label="Timeline"></canvas>
+</footer>
+<dialog id="picker">
+  <h2>Open a git project</h2>
+  <form id="go"><input id="path" aria-label="Folder path" spellcheck="false"><button>Go</button></form>
+  <div id="drives"></div><ul id="dirs"></ul>
+  <p id="perr" role="alert"></p>
+  <div class="row"><button id="cancel">Cancel</button><button id="openthis" class="main" disabled>Open this folder</button></div>
+</dialog>
+<script type="module" src="app.js"></script>
