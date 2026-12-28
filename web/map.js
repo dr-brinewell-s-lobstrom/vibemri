@@ -9,6 +9,7 @@ const WEAR = ['#26222f', '#3a3158', '#544692', '#7463c4', '#9887ef', '#c5bbfa'];
 
 export const PAPER = '#d9d2c0', isDoc = path => /\.(md|mdx|rst)$/i.test(path);
 export const lineCount = s => s.length / 2;
+const FULL = 500;                             // lines drawn one to a row; past this a file's box grows with the square root
 const ladder = (v, min, step) => { let q = min; while (q < v) q = Math.ceil(q * step); return q; };
 
 export class World {
@@ -67,7 +68,9 @@ export class World {
     const seen = new Set();
     const size = node => {
       if (!node.kids) {
-        const q = ladder(Math.max(lineCount(node.text), node.bin ? 40 : 1), 24, 1.3);
+        const n = Math.max(lineCount(node.text), node.bin ? 40 : 1), full = ladder(n, 24, 1.3);
+        const q = full <= FULL ? full : Math.ceil(Math.sqrt(full * FULL));
+        node.fold = full / q;                   // source lines per drawn row
         const cols = Math.max(1, Math.round(Math.sqrt(q * PITCH / COL)));
         node.cols = cols; node.rows = Math.ceil(q / cols);
         node.bw = cols * COL + PAD * 2; node.bh = node.rows * PITCH + PAD * 2;
@@ -128,20 +131,20 @@ export class World {
   dropTexture(f) { if (f.tex) { this.texels -= f.tex.width * f.tex.height; f.tex = null; } }
 
   texture(f) {
-    if (f.tex && f.texVer === f.ver && f.texCols === f.cols && f.texRows === f.rows) return f.tex;
+    if (f.tex && f.texVer === f.ver && f.texCols === f.cols && f.texRows === f.rows && f.texFold === f.fold) return f.tex;
     if (performance.now() > this.deadline) return f.tex;                       // later frames will catch up
     this.dropTexture(f);
     const t = new OffscreenCanvas(f.cols * COL, Math.min(8192, f.rows * PITCH)), g = t.getContext('2d');
     g.fillStyle = INK;
     this.lines(g, f, 0, lineCount(f.text), 0, 0);
-    this.texels += t.width * t.height;
+    f.texFold = f.fold; this.texels += t.width * t.height;
     f.tex = t; f.texVer = f.ver; f.texCols = f.cols; f.texRows = f.rows;
     return t;
   }
 
   lines(g, f, from, to, ox, oy, full) {
-    for (let i = from; i < to; i++) {
-      const a = f.text.charCodeAt(i * 2) - 35, b = f.text.charCodeAt(i * 2 + 1) - 35;
+    for (let i = Math.floor(from / f.fold), end = Math.ceil(to / f.fold); i < end; i++) {
+      const n = Math.floor(i * f.fold), a = f.text.charCodeAt(n * 2) - 35, b = f.text.charCodeAt(n * 2 + 1) - 35;
       const col = Math.floor(i / f.rows), y = (i % f.rows) * PITCH;
       if (full) g.fillRect(ox + col * COL, oy + y, COL - 3, PITCH);
       else if (b > a) g.fillRect(ox + col * COL + a, oy + y, b - a, PITCH * .55);
@@ -197,8 +200,8 @@ export class World {
       if (came) { g.globalAlpha = glow.v * .85; g.fillStyle = ADD; this.lines(g, f, at, Math.min(at + lineCount(came), lineCount(f.text)), x, y, true); }
       if (gone) {                               // removed lines have no place any more: a bar at the seam, longer for bigger cuts
         g.globalAlpha = glow.v; g.fillStyle = CUT;
-        const col = Math.min(f.cols - 1, Math.floor(at / f.rows)), n = lineCount(gone);
-        g.fillRect(x + col * COL - 3, y + (at % f.rows) * PITCH - 1, 3, Math.min(n * PITCH + 2, f.bh - PAD * 2 - (at % f.rows) * PITCH));
+        const row = Math.floor(at / f.fold), col = Math.min(f.cols - 1, Math.floor(row / f.rows)), n = lineCount(gone) / f.fold;
+        g.fillRect(x + col * COL - 3, y + (row % f.rows) * PITCH - 1, 3, Math.min(n * PITCH + 2, f.bh - PAD * 2 - (row % f.rows) * PITCH));
       }
     }
   }

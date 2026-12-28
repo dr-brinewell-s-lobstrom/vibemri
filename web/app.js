@@ -182,6 +182,7 @@ function cursors(k) {
     who.cur.forEach((c, n) => { if (n && n >= spots.length) c.fade -= k * .3; });
     who.cur = who.cur.filter((c, n) => !n || c.fade > 0);
   }
+  const tags = [];
   const quick = calm ? 1 : Math.min(1, k * (live ? 1 : Math.max(1, Math.sqrt(speed))));
   for (const who of agents.values()) {
     const idle = Math.abs(T - who.seen) / (8 * Math.max(1, speed));
@@ -199,8 +200,11 @@ function cursors(k) {
       if (n && who.cur.length > 4) return;                       // a swarm carries one label with its size
       const tag = who.cur.length > 4 ? `${who.name} ×${crowd.get(who.name) ?? who.cur.length}` : who.name;
       g.font = '600 11.5px system-ui, sans-serif'; const w = g.measureText(tag).width + 12;
-      g.beginPath(); g.roundRect(x + 12, y + 13, w, 18, 4); g.fill();
-      g.fillStyle = '#0b0b0b'; g.textBaseline = 'middle'; g.fillText(tag, x + 18, y + 22.5);
+      const lx = Math.min(x + 12, view.w - w - 4); let ly = y + 13;
+      for (let n = 0; n < 6 && tags.some(t => lx < t[0] + t[2] && lx + w > t[0] && ly < t[1] + 19 && ly + 19 > t[1]); n++) ly += 20;
+      tags.push([lx, ly, w]);
+      g.beginPath(); g.roundRect(lx, ly, w, 18, 4); g.fill();
+      g.fillStyle = '#0b0b0b'; g.textBaseline = 'middle'; g.fillText(tag, lx + 6, ly + 9.5);
     });
     who.cur = who.cur.filter((c, n) => !n || c.fade > 0);
   }
