@@ -293,7 +293,8 @@ function prompts() {
   shownTurn = id;
   if (!turn) return;
   turn.card.setAttribute('aria-current', 'true');
-  const box = $('prompts'); box.scrollTop = turn.card.offsetTop - box.clientHeight / 2 + Math.min(turn.card.offsetHeight, box.clientHeight) / 2;
+  const show = () => turn.id === shownTurn && turn.card.scrollIntoView({ block: 'center' });
+  show(); requestAnimationFrame(show);          // twice: cards off screen only have an estimated height until drawn
 }
 
 // ---- timeline
