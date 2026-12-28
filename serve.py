@@ -1,6 +1,6 @@
 """CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes.
 
-    serve.py [project] [--port 1705] [--no-open]
+    serve.py [project] [--port 1705] [--no-open] [--no-prompts]
 
 GET /api/browse?dir=     folders under dir, for the folder picker
 GET /api/project?path=   the repositories in and under a folder
@@ -21,11 +21,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 from gitcore import HERE, GitError, discover, events, git
+from redact import scrub
 from sessions import Context
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
-START = ""
+START, SILENT = "", False
 
 
 def browse(folder):
@@ -139,7 +140,7 @@ class Source:
 
 def follow(folder, sources):
     """Yield events, then None whenever idle, forever."""
-    ctx = Context(folder, sources)
+    ctx = Context(folder, sources, SILENT)
     yield from heapq.merge(ctx.events, *(s.pushes() for s in sources), *((ctx.link(e) for e in s.pending()) for s in sources), key=lambda e: e["c"])
     recent = [r["updated"] for s in sources for r in s.pr.recordings() if r["events"]]
     yield {"ready": True, "live": bool(recent) and time.time() - max(recent) < 900}
@@ -201,6 +202,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     time.sleep(.25)
                 else:
+                    for k in ("text", "msg"):       # a last net: commit messages, and digests from before the filter
+                        if ev.get(k):
+                            ev[k] = scrub(ev[k])
                     self.wfile.write(json.dumps(ev, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
         except ConnectionError:
             pass
@@ -228,12 +232,14 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global START
+    global START, SILENT
     ap = argparse.ArgumentParser(description="Replay a git project's history as a map.")
     ap.add_argument("project", nargs="?", default="")
     ap.add_argument("--port", type=int, default=1705)
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--no-prompts", action="store_true", help="send only what git holds: for showing to other people")
     a = ap.parse_args()
+    SILENT = a.no_prompts
     url = f"http://127.0.0.1:{a.port}/"
     if a.project:
         try:

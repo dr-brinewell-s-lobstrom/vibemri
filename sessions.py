@@ -2,7 +2,8 @@
 read and edited because of them. Read-only, and only ever read on this machine.
 
 Session files get pruned, so each one's digest is kept in recordings/sessions/ and
-still used after the original is gone. A digest holds prompts, times and file paths.
+still used after the original is gone. A digest holds prompts, times and file paths,
+with secrets removed (redact.py) before anything is written.
 """
 import hashlib
 import json
@@ -11,9 +12,10 @@ import re
 from datetime import datetime
 
 from gitcore import STORE
+from redact import scrub, secret_file
 
 PROJECTS = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "projects")
-VERSION = 2
+VERSION = 3
 EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 LOOKS = {"cat", "head", "tail", "less", "nl", "sed", "grep", "rg", "awk", "wc", "bat"}
 
@@ -81,7 +83,7 @@ def digest(path):
             t, cwd = stamp(row["timestamp"]), row.get("cwd") or ""
             text = prompt_text(row)
             if text:
-                prompts.append([row.get("uuid"), t, cwd, text[:6000]])
+                prompts.append([row.get("uuid"), t, cwd, scrub(text)[:6000]])
                 continue
             msg = row.get("message") or {}
             for x in msg.get("content") if isinstance(msg.get("content"), list) else []:
@@ -101,7 +103,7 @@ def digest(path):
                     if "commit" in cmd:
                         waiting[x["id"]] = act = [x["id"], t, t, "commit", "", who]
                         acts.append(act)
-                acts += [[x["id"], t, t, k, p, who] for k, p in found]
+                acts += [[x["id"], t, t, k, p, who] for k, p in found if not secret_file(p)]
     return {"prompts": prompts, "acts": acts}
 
 
@@ -174,12 +176,13 @@ JOURNAL = os.path.join(STORE, "journal.jsonl")
 class Context:
     """Prompts, reads and edits for the repositories on a map, and which prompt each commit answers to."""
 
-    def __init__(self, folder, sources):
+    def __init__(self, folder, sources, silent=False):
+        self.silent = silent                                # no prompts, reads or edits in progress: only what git holds
         self.folder = os.path.normcase(os.path.abspath(folder)).replace("\\", "/")
         self.places = sorted(((os.path.normcase(s.pr.top).replace("\\", "/") + "/", s.prefix) for s in sources), key=lambda p: -len(p[0]))
         self.turns, self.pos, self.held = {}, 0, {}         # turns: sid -> [[t, id, cwd, text, key]] in time order
         acts, windows = [], []
-        journal = self.journal()
+        journal = [] if silent else self.journal()
         since = {}
         for j in journal:
             since.setdefault(j["sid"], j["t"])
@@ -189,7 +192,7 @@ class Context:
             else:
                 acts.append((j["t"], j["k"], j["path"], j["who"], j["sid"]))
         seen = set()
-        for d in sessions(folder):
+        for d in [] if silent else sessions(folder):
             for uid, t, cwd, text in d["prompts"]:
                 if uid not in seen and not d["agent"]:
                     seen.add(uid)
@@ -283,7 +286,7 @@ class Context:
 
     def news(self):
         out = []
-        for j in self.journal():
+        for j in [] if self.silent else self.journal():
             if j["k"] == "prompt":
                 row = self.turn(j["sid"], j["t"], j["cwd"], j["text"])
                 c = os.path.normcase(j["cwd"]).replace("\\", "/")

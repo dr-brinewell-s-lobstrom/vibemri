@@ -19,6 +19,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from gitcore import LIVE_MAIL, STORE, GitError, Project, discover, git
+from redact import carries_secret, scrub, secret_file
 from sessions import JOURNAL, agent_label, model_name, native, shell_reads, typed
 
 FILE_TOOLS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
@@ -59,11 +60,14 @@ def update(pr, env, paths):
     keep = []
     for p in paths:
         full = os.path.join(pr.top, p)
-        if p.endswith("/"):                                 # an embedded repository
+        if p.endswith("/") or secret_file(p):               # an embedded repository; a key by its name
             continue
         try:
             if os.path.getsize(full) > BIG:
                 continue
+            with open(full, "rb") as f:
+                if carries_secret(f.read()):                # a key by its contents: this version is never stored
+                    continue
         except OSError:
             pass                                            # deleted: --remove handles it
         keep.append(p)
@@ -95,7 +99,7 @@ def commit(pr, env, rec, who, msg):
         return
     e = dict(env, GIT_AUTHOR_NAME=who, GIT_COMMITTER_NAME=who, GIT_AUTHOR_EMAIL=LIVE_MAIL, GIT_COMMITTER_EMAIL=LIVE_MAIL)
     sha = git(["commit-tree", tree, *(["-p", rec["tip"]] if rec["tip"] else [])], cwd=pr.top, env=e,
-              data=msg.encode("utf-8", "replace")).decode().strip()
+              data=scrub(msg).encode("utf-8", "replace")).decode().strip()
     with open(os.path.join(pr.store, rec["id"] + ".log"), "ab") as f:
         f.write(f"{sha} {tree}\n".encode())
     rec.update(tip=sha, tree=tree)
@@ -135,6 +139,8 @@ def repositories(folder, fresh):
 
 
 def note(**entry):
+    if secret_file(entry.get("path", "")):
+        return
     os.makedirs(STORE, exist_ok=True)
     with open(JOURNAL, "ab") as f:                          # one write per entry, so parallel hooks do not interleave
         f.write(json.dumps(dict(entry, t=time.time()), ensure_ascii=False).encode("utf-8", "replace") + b"\n")
@@ -162,7 +168,7 @@ def hook(ev):
             everywhere(repositories(cwd, kind == "SessionStart"), "Outside Claude", "Changed between prompts", "")
             text = typed(ev.get("prompt")) if kind == "UserPromptSubmit" else None
             if text:
-                note(k="prompt", sid=sid, cwd=cwd, text=text[:6000])
+                note(k="prompt", sid=sid, cwd=cwd, text=scrub(text)[:6000])
         elif tool == "Read":
             note(k="read", sid=sid, path=native(given["file_path"], cwd), who=author(ev))
         elif tool in FILE_TOOLS:

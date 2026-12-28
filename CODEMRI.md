@@ -8,7 +8,7 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 
 ```bash
 /c/tos/codemri/codemri.sh                      # viewer on http://127.0.0.1:1705/, folder picker
-/c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open
+/c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --no-prompts
 /c/tos/codemri/codemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
 /c/tos/codemri/codemri.sh unwire /c/tos/D
 /c/tos/codemri/codemri.sh sample               # rebuild the fictional sample, sample/runabout
@@ -57,6 +57,8 @@ Boxes grow with line count up to 500 lines, then with its square root, so vendor
 - **Recordings are git commits in a private object store** under `recordings/`, chained onto the project's own history. The project's `.git` is read, never written. A recording needs its project's repository to replay: if that is deleted, or its history rewritten and garbage-collected, the recording goes with it.
 - Recordings are spliced into history where they happened. While one ran, its fine-grained edits replace the commits made in that time. Four idle hours close a recording.
 - Not recorded: files git ignores (`.env` ...), untracked files over 5 MB, folders with no git repository.
+
+**Secrets.** `redact.py` replaces keys, tokens, passwords, `user@host` addresses and public IPs with `[removed]` before a prompt is stored, and again before anything is shown. Files that look like keys by name, or hold a private key or known token, are never recorded. This is pattern matching: a password written as an ordinary word gets through, and so does plain-language description of a server. **To show CodeMRI to anyone else, start it with `--no-prompts`**, which sends only what git holds.
 
 **Privacy.** `recordings/` holds prompts and file contents. Keep it off the internet. The server listens on 127.0.0.1 only and refuses requests from other web pages. Nothing here sends anything anywhere.
 

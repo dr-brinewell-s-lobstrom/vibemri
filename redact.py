@@ -43,5 +43,11 @@ def scrub(text, found=None):
     return LONG.sub(lambda m: cut("random-looking string")(m) if _random(m[0]) else m[0], text or "")
 
 
+def carries_secret(data):
+    """Does this file hold an actual key or token? Only the unmistakable kinds: passwords in prose are not looked for."""
+    text = data.decode("utf-8", "replace")
+    return any(rule.search(text) for name, rule in RULES if name in ("private key", "known token", "Discord token"))
+
+
 def secret_file(path):
     return bool(FILES.search(path.replace("\\", "/")))
