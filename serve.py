@@ -18,6 +18,7 @@ import re
 import string
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -175,7 +176,10 @@ def reveal(folder, shown):
         if not os.path.lexists(full):
             raise GitError("Not on disk now: it has since been moved or deleted.")
         if os.name == "nt":                         # explorer reads its own command line, so the quotes go exactly here
+            import winfront
+            before = winfront.explorers()
             subprocess.Popen(f'explorer.exe /select,"{full}"')
+            threading.Thread(target=winfront.bring, args=(before,), daemon=True).start()
         else:
             subprocess.Popen(["xdg-open", os.path.dirname(full)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
