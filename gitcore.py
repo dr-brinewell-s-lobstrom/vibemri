@@ -138,7 +138,7 @@ def same_path(rest):
 
 HUNK = re.compile(rb"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
-LOG = ["-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "log.showRoot=true", "-c", "diff.orderFile=",
+LOG = ["-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "log.showRoot=true",
        "log", "--reverse", "--first-parent", "--diff-merges=first-parent", "-p", "-U0", "-M", "--inter-hunk-context=0",
        "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--no-notes", "--encoding=UTF-8",
        "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s"]
