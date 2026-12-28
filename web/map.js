@@ -78,8 +78,13 @@ export class World {
       const kids = [...node.kids.values()];
       kids.forEach(size);
       const area = kids.reduce((s, k) => s + (k.bw + GAP) * (k.bh + GAP), 0);
-      const want = Math.max(...kids.map(k => k.bw + GAP), Math.sqrt(area * (node.path ? 1.25 : 1.9)), 1);
-      const box = pack(kids, ladder(want, 90, 1.25));
+      const wide = node.path ? 1.25 : 1.6, least = Math.max(...kids.map(k => k.bw + GAP), Math.sqrt(area * wide) * .85, 1);
+      let box = null, width = ladder(least, 90, 1.25), cost = 1 / 0;      // widths come in steps, so small growth moves nothing
+      for (let n = 0, w = width; n < 5; n++, w = Math.ceil(w * 1.25)) {
+        const b = pack(kids, w), c = Math.max(b.w / wide, b.h) * (1 + n * .02);
+        if (c < cost) { cost = c; width = w; }
+      }
+      box = pack(kids, width);
       const head = node.path ? DHEAD : 0;
       node.bw = Math.max(box.w - GAP + DPAD * 2, node.name.length * 7.2 + DPAD * 2);
       node.bh = box.h - GAP + DPAD * 2 + head;
@@ -197,11 +202,23 @@ export class World {
   labels(g, cam, view, on) {
     g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); g.textBaseline = 'alphabetic';
     const z = cam.z;
-    for (const d of this.dirs.values()) {
+    const taken = [];
+    for (const d of [...this.dirs.values()].sort((a, b) => a.depth - b.depth || b.bw * b.bh - a.bw * a.bh)) {
       const v = d.vis; if (!v || !on(v) || v.w * z < 34) continue;
-      const size = Math.max(9, Math.min(15, 13 * z)); if (DHEAD * z < 8) continue;
-      g.font = `600 ${size}px system-ui, sans-serif`; g.fillStyle = '#efefef';
-      clip(g, d.name, v.x * z + cam.x + DPAD * z, (v.y + DPAD + 9) * z + cam.y, (v.w - DPAD * 2) * z);
+      if (DHEAD * z >= 11) {                    // room in the region's own header
+        g.font = `600 ${Math.min(15, 13 * z)}px system-ui, sans-serif`; g.fillStyle = '#efefef';
+        clip(g, d.name, v.x * z + cam.x + DPAD * z, (v.y + DPAD + 9) * z + cam.y, (v.w - DPAD * 2) * z);
+        continue;
+      }
+      if (v.w * z < 60 || v.h * z < 32) continue;             // too far out for that: tag the bigger regions, outermost first
+      g.font = `600 ${d.depth < 2 ? 12 : 11}px system-ui, sans-serif`;
+      const x = v.x * z + cam.x + 3, w = Math.min(v.w * z - 6, g.measureText(d.name).width + 9);
+      let y = v.y * z + cam.y + 3;
+      const hit = () => taken.some(t => x < t[0] + t[2] && x + w > t[0] && y < t[1] + 17 && y + 17 > t[1]);
+      if (hit()) y += 18;
+      if (hit() || w < 26) continue;
+      taken.push([x, y, w]);
+      g.fillStyle = 'rgba(11,11,11,.82)'; g.fillRect(x, y, w, 16); g.fillStyle = '#efefef'; clip(g, d.name, x + 4, y + 12, w - 6);
     }
     if (z < 1.1) return;
     g.font = '11px system-ui, sans-serif';

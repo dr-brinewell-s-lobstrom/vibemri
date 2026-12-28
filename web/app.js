@@ -131,7 +131,7 @@ function fit(k) {
 
 function paint(now, k) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, map.width, map.height);
-  const span = 2.6 * Math.max(1, live ? 1 : speed * .7), glow = new Map(), rings = [];
+  const span = 2.6 * (playing && !live ? Math.max(1, speed ** .6) : 1), glow = new Map(), rings = [];
   for (let i = done - 1; i >= 0 && i > done - 300; i--) {
     const e = evs[i], age = (T - e.a) / span; if (age > 1) break;
     const color = agents.get(e.who).color;
@@ -182,10 +182,11 @@ function cursors(k) {
       g.globalAlpha = Math.max(.35, 1 - idle * .8) * (n ? Math.max(0, c.fade) * .9 : 1);
       g.fillStyle = who.color; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.lineJoin = 'round';
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + 4.5, y + 15); g.lineTo(x + 8, y + 9); g.lineTo(x + 15, y + 7); g.closePath(); g.fill(); g.stroke();
-      if (n > 7) return;
-      g.font = '600 11.5px system-ui, sans-serif'; const w = g.measureText(who.name).width + 12;
+      if (n && who.cur.length > 4) return;                       // a swarm carries one label with its size
+      const tag = who.cur.length > 4 ? `${who.name} ×${e.ch.length}` : who.name;
+      g.font = '600 11.5px system-ui, sans-serif'; const w = g.measureText(tag).width + 12;
       g.beginPath(); g.roundRect(x + 12, y + 13, w, 18, 4); g.fill();
-      g.fillStyle = '#0b0b0b'; g.textBaseline = 'middle'; g.fillText(who.name, x + 18, y + 22.5);
+      g.fillStyle = '#0b0b0b'; g.textBaseline = 'middle'; g.fillText(tag, x + 18, y + 22.5);
     });
     who.cur = who.cur.filter((c, n) => !n || c.fade > 0);
   }

@@ -41,11 +41,14 @@ for e in evs:
     step(files, e, False)
 env = pr.read_env()
 want = {}
-for row in git(["ls-tree", "-r", "-z", tip], cwd=pr.top, env=env).split(b"\0")[:-1]:
-    meta, path = row.split(b"\t", 1)
-    _, kind, sha = meta.split()
-    if kind == b"blob":
-        blob = git(["cat-file", "blob", sha.decode()], cwd=pr.top, env=env)
+rows = [r.split(b"\t", 1) for r in git(["ls-tree", "-r", "-z", tip], cwd=pr.top, env=env).split(b"\0")[:-1]]
+rows = [(meta.split()[2], path) for meta, path in rows if meta.split()[1] == b"blob"]
+if rows:
+    data, at = git(["cat-file", "--batch"], cwd=pr.top, env=env, data=b"\n".join(s for s, _ in rows) + b"\n"), 0
+    for _, path in rows:
+        eol = data.index(b"\n", at)
+        size = int(data[at:eol].split()[2])
+        blob, at = data[eol + 1:eol + 1 + size], eol + size + 2
         rows = blob.decode("utf-8", "replace").split("\n")
         want[path.decode("utf-8", "replace")] = None if b"\0" in blob[:8000] else [profile(r) for r in (rows[:-1] if rows[-1] == "" else rows)]
 assert set(files) == set(want), set(files) ^ set(want)
