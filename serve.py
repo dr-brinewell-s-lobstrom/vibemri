@@ -1,8 +1,10 @@
-"""CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes, never runs a project's files.
+"""CodeMRI's local web server. Listens on 127.0.0.1 only; never writes to a project or runs its files.
+Videos go to renders/.
 
     serve.py [project] [--port 2001] [--no-open] [--share]
 
 POST /api/reveal         {path, file}: show a file in the file manager; from CodeMRI's own page only
+POST /api/render/...      start, frames, finish, cancel: turn drawn frames into an MP4 with ffmpeg
 GET /api/browse?dir=     folders under dir, for the folder picker
 GET /api/project?path=   the repositories in and under a folder
 GET /api/events?path=&repos=a|b&mode=private|share
@@ -15,6 +17,7 @@ import heapq
 import json
 import os
 import re
+import shutil
 import string
 import subprocess
 import sys
@@ -29,7 +32,7 @@ from redact import scrub
 from sessions import Context
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+          "/map.js": ("map.js", "text/javascript"), "/film.js": ("film.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
           "/logo.jpg": ("logo.jpg", "image/jpeg"), "/mark.png": ("mark.png", "image/png")}
 START, LOCKED = "", False
 
@@ -175,15 +178,107 @@ def reveal(folder, shown):
             raise GitError("That path is outside the project.")
         if not os.path.lexists(full):
             raise GitError("Not on disk now: it has since been moved or deleted.")
-        if os.name == "nt":                         # explorer reads its own command line, so the quotes go exactly here
-            import winfront
-            before = winfront.explorers()
-            subprocess.Popen(f'explorer.exe /select,"{full}"')
-            threading.Thread(target=winfront.bring, args=(before,), daemon=True).start()
-        else:
-            subprocess.Popen(["xdg-open", os.path.dirname(full)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return
+        return show(full)
     raise GitError("That file is not in this project.")
+
+
+def show(full):
+    if os.name == "nt":                             # explorer reads its own command line, so the quotes go exactly here
+        import winfront
+        before = winfront.explorers()
+        subprocess.Popen(f'explorer.exe /select,"{full}"')
+        threading.Thread(target=winfront.bring, args=(before,), daemon=True).start()
+    else:
+        try:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", os.path.dirname(full)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass                                    # no desktop: the page still says where the file is
+
+
+class Film:
+    """One video being made: the page draws the frames, ffmpeg turns them into an MP4 in renders/."""
+    now, lock = None, threading.Lock()
+
+    def __init__(self, name, tag, fps):
+        folder = os.path.join(HERE, "renders")
+        os.makedirs(folder, exist_ok=True)
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{name}-{tag}").strip("-.")[:80] or "video"
+        self.id = time.strftime("%Y%m%d-%H%M%S")
+        self.file, self.last, self.frames = f"{safe}-{self.id}.mp4", time.time(), threading.Lock()
+        self.final, self.part = os.path.join(folder, self.file), os.path.join(folder, f"{self.id}.unfinished.mp4")
+        self.log = open(self.part + ".log", "w+b")
+        self.ff = subprocess.Popen(
+            [shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(fps), "-i", "-",
+             "-vf", "scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+             "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", self.part],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.log,
+            creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self):
+        while Film.now is self:
+            time.sleep(5)
+            if Film.now is self and time.time() - self.last > 120:      # the page was closed or crashed
+                self.drop()
+
+    def add(self, data):
+        with self.frames:
+            self.last = time.time()
+            try:
+                self.ff.stdin.write(data)
+            except OSError:
+                raise GitError(self.why())
+            self.last = time.time()
+
+    def why(self):
+        self.ff.wait(10)
+        self.log.seek(0)
+        return "ffmpeg stopped. " + self.log.read().decode("utf-8", "replace").strip()[-300:]
+
+    def finish(self):
+        with self.frames:
+            self.last = time.time() + 1800
+            self.ff.stdin.close()
+            if self.ff.wait(1800):
+                raise GitError(self.why())
+            os.replace(self.part, self.final)
+        self.drop()
+        return {"file": self.file, "mb": round(os.path.getsize(self.final) / 1048576, 1)}
+
+    def drop(self):
+        Film.now = None
+        if self.ff.poll() is None:
+            self.ff.kill()
+            self.ff.wait()
+        self.log.close()
+        for p in (self.part, self.part + ".log"):
+            if os.path.exists(p):
+                os.remove(p)
+
+
+def render(what, rid, body):
+    if what == "start":
+        q = json.loads(body)
+        if not shutil.which("ffmpeg"):
+            raise GitError("ffmpeg was not found.")
+        with Film.lock:
+            if Film.now:
+                raise GitError("Another video is being rendered.")
+            Film.now = Film(str(q["name"]), str(q["tag"]), 30 if q["fps"] == 30 else 60)
+        return {"id": Film.now.id}
+    film = Film.now
+    if not film or film.id != rid:
+        raise GitError("That video is no longer being rendered.")
+    if what == "frames":
+        film.add(body)
+    elif what == "finish":
+        done = film.finish()
+        if not LOCKED:
+            show(film.final)
+        return done
+    elif what == "cancel":
+        film.drop()
+    return {}
 
 
 class Share:
@@ -242,6 +337,8 @@ class Handler(BaseHTTPRequestHandler):
                 repos = [{"rel": rel, "name": pr.name, "changes": count(pr), "published": bool(pr.pushes())}
                          for rel, pr in discover(path)]
                 self.json(200, {"path": path, "name": os.path.basename(path.rstrip("/\\")) or path, "repos": repos, "locked": LOCKED})
+            elif url.path == "/api/render":
+                self.json(200, {"ffmpeg": bool(shutil.which("ffmpeg"))})
             elif url.path == "/api/events":
                 want = q.get("repos", "").split("|")
                 folder = q.get("path", "")
@@ -255,10 +352,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         port = self.server.server_address[1]
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}") or \
-                self.headers.get("Sec-Fetch-Site") != "same-origin" or self.path != "/api/reveal" or LOCKED:
+                self.headers.get("Sec-Fetch-Site") != "same-origin" or (self.path == "/api/reveal" and LOCKED):
             return self.send_error(403)
         try:
-            q = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 100_000)))
+            size, url = int(self.headers.get("Content-Length") or 0), urlsplit(self.path)
+            if size > (200_000_000 if url.path == "/api/render/frames" else 100_000):
+                return self.send_error(413)
+            body = self.rfile.read(size)
+            if url.path in ("/api/render/start", "/api/render/frames", "/api/render/finish", "/api/render/cancel"):
+                return self.json(200, render(url.path.rsplit("/", 1)[1], parse_qs(url.query).get("id", [""])[0], body))
+            if url.path != "/api/reveal":
+                return self.send_error(404)
+            q = json.loads(body)
             reveal(str(q["path"]), str(q["file"]))
             self.json(200, {})
         except (GitError, OSError) as e:

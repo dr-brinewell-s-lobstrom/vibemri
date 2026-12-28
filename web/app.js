@@ -1,5 +1,6 @@
 // Playback: the event stream, the playhead, the cursors and the controls.
-import { World, churn, lineCount, isDoc, PAPER } from './map.js';
+import { World, churn, lineCount, isDoc, PAPER, WEAR } from './map.js';
+import { setup as setupFilm } from './film.js';
 
 const $ = id => document.getElementById(id);
 const HUES = ['#338ced', '#e24d8b', '#d28e05', '#9887ef', '#0aac23'];   // one each, in order of appearance, then grey; never the added/removed colours
@@ -11,7 +12,8 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let share = localStorage.codemri === 'share', resume = null, relive = false;
 let totals, pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
 const cam = { x: 0, y: 0, z: 1, auto: true }, view = { w: 1, h: 1, dpr: 1 };
-const map = $('map'), g = map.getContext('2d'), line = $('line'), lg = line.getContext('2d');
+const map = $('map'), line = $('line'), lg = line.getContext('2d');
+let g = map.getContext('2d'), film = null;      // while a video renders, g is its canvas and the page holds still
 
 function reset() {
   totals = new Map(); pushes = []; turns = new Map(); cards = []; shownTurn = shownChange = null; $('prompts').replaceChildren();
@@ -23,7 +25,7 @@ const stir = (ms = 1500) => { wake = Math.max(wake, performance.now() + ms); };
 // ---- loading
 
 function splash(on) {                          // the picture, until there is a map to show
-  $('splash').hidden = !on; $('begin').hidden = !!project; $('wait').hidden = !project;
+  $('splash').hidden = !on; $('wait').hidden = !project;
 }
 
 // The server went away, most likely to be restarted. Wait for it, then reload the page itself, since
@@ -84,6 +86,7 @@ function repos(info, want) {
 }
 
 function take(m, path, want) {
+  if (film) { film.later.push(() => take(m, path, want)); return; }
   if (m.error) throw new Error(m.error);
   if (m.reset) return load(path, want);
   if (m.ready) {
@@ -158,6 +161,7 @@ function advance(now, t) {
 let last = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (film) return;
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (playing && T < total) {
     const rate = live ? Math.max(1, (total - T) / 3) : speed, before = done;
@@ -180,7 +184,7 @@ function fit(k) {
 }
 
 function paint(now, k) {
-  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, map.width, map.height);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   const span = 2.6 * (playing && !live ? Math.max(1, speed ** .6) : 1), glow = new Map(), rings = [], beams = [];
   for (let i = done - 1; i >= 0 && i > done - 1500; i--) {
     const e = evs[i], age = (T - e.a) / span; if (age > 1) break;
@@ -215,7 +219,7 @@ function paint(now, k) {
   }
   g.globalAlpha = 1;
   cursors(k);
-  timeline();
+  if (!film) timeline();
 }
 
 function cursors(k) {
@@ -291,7 +295,7 @@ function links() {
   const turn = turns.get(turnAt());
   if (!turn) return;
   const box = $('stage').getBoundingClientRect(), r = turn.card.getBoundingClientRect(), wide = r.width > 0;
-  const start = [wide ? 0 : view.w / 2, wide ? Math.max(12, Math.min(view.h - 12, r.top + r.height / 2 - box.top)) : 0];
+  const start = film ? [0, film.y] : [wide ? 0 : view.w / 2, wide ? Math.max(12, Math.min(view.h - 12, r.top + r.height / 2 - box.top)) : 0];
   const mid = f => [(f.vis.x + f.vis.w / 2) * cam.z + cam.x, (f.vis.y + f.vis.h / 2) * cam.z + cam.y];
   const edges = weave(turn, done), thin = Math.min(1, 14 / Math.max(1, edges.length)) * .5 + .12;
   for (const { from, to, e } of edges) {
@@ -337,11 +341,10 @@ function prompts() {
 // ---- timeline
 
 let bars, over = null;
-function timeline() {
-  const w = line.clientWidth, h = 54, d = view.dpr;
-  if (line.width !== Math.round(w * d)) { line.width = Math.round(w * d); line.height = h * d; bars = null; }
+function timeline(lg = line.getContext('2d'), w = line.clientWidth, h = 54, d = view.dpr) {
+  if (lg.canvas === line && line.width !== Math.round(w * d)) { line.width = Math.round(w * d); line.height = h * d; bars = null; }
   const n = Math.max(1, Math.floor(w / 4));
-  if (!bars) { bars = Array.from({ length: n }, () => [0, 0, 0]); for (const e of evs) { const b = bars[Math.min(n - 1, Math.floor(e.a / total * n))]; if (e.k) { if (e.k === 'prompt') b[2] = 1; continue; } b[0] += e.churn; if (e.live) b[1] = 1; } }
+  if (bars?.length !== n) { bars = Array.from({ length: n }, () => [0, 0, 0]); for (const e of evs) { const b = bars[Math.min(n - 1, Math.floor(e.a / total * n))]; if (e.k) { if (e.k === 'prompt') b[2] = 1; continue; } b[0] += e.churn; if (e.live) b[1] = 1; } }
   const top = Math.log1p(Math.max(1, ...bars.map(b => b[0]))), x = total ? T / total * w : 0;
   lg.setTransform(d, 0, 0, d, 0, 0); lg.clearRect(0, 0, w, h); lg.fillStyle = '#191919'; lg.fillRect(0, 0, w, h);
   bars.forEach(([v, l, p], i) => {
@@ -366,6 +369,13 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 const stamp = t => new Date(t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 const sides = c => c.h.reduce((s, h) => [s[0] + lineCount(h[2]), s[1] + lineCount(h[1])], [0, 0]);
 
+function ranked(at) {                           // the areas with most lines changed, as [name, lines]
+  const by = wear ? totals : new Map(), near = [];
+  for (let i = at.lc; i >= 0 && near.length < 20; i = i ? evs[i - 1].lc : -1) near.push(evs[i]);
+  if (!wear) for (const x of near) for (const c of x.ch) { const k = areaOf(c.f?.path ?? c.p); by.set(k, (by.get(k) ?? 0) + churn(c)); }
+  return [...by].sort((a, b) => b[1] - a[1]).slice(0, 8);
+}
+
 function panel() {
   const at = evs[done - 1], e = evs[at?.lc];
   shownChange = at?.lc; prompts();
@@ -384,11 +394,8 @@ function panel() {
       $('files').append(el('li', null, name, el('b', { A: 'new ', D: 'deleted ', R: 'moved ' }[c.op] ?? ''), el('b', c.bin ? 'binary' : `+${a} −${r}`)));
     }
     if (all.length > 7) $('files').append(el('li', `and ${all.length - 7} more`));
-    const by = wear ? totals : new Map();
     $('scope').textContent = wear ? 'all changes so far' : 'last 20 changes';
-    const near = []; for (let i = at.lc; i >= 0 && near.length < 20; i = i ? evs[i - 1].lc : -1) near.push(evs[i]);
-    if (!wear) for (const x of near) for (const c of x.ch) { const k = areaOf(c.f?.path ?? c.p); by.set(k, (by.get(k) ?? 0) + churn(c)); }
-    const rank = [...by].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const rank = ranked(at);
     for (const [k, v] of rank) { const bar = el('i'); bar.style.width = v / rank[0][1] * 100 + '%'; $('areas').append(el('li', null, el('div', null, el('span', k), el('b', v.toLocaleString())), bar)); }
   }
   const past = pushes.filter(p => p.i < done), newest = past.at(-1), homes = new Map(past.map(p => [p.home ?? p.label, p]));
@@ -497,10 +504,37 @@ map.addEventListener('wheel', e => {
   cam.x = e.offsetX - (e.offsetX - cam.x) * r; cam.y = e.offsetY - (e.offsetY - cam.y) * r; cam.z = z; stir();
 }, { passive: false });
 
-new ResizeObserver(() => {
+function measure() {
+  if (film) return;
   view.w = $('stage').clientWidth; view.h = $('stage').clientHeight; view.dpr = devicePixelRatio || 1;
   map.width = Math.round(view.w * view.dpr); map.height = Math.round(view.h * view.dpr); stir();
-}).observe($('stage'));
+}
+new ResizeObserver(measure).observe($('stage'));
+
+// ---- what film.js needs to drive the map one frame at a time
+
+$('filmspeed').append(...SPEEDS.map(s => new Option(s + '×', s)));
+setupFilm({
+  get evs() { return evs; }, get total() { return total; }, get done() { return done; }, get share() { return share; }, get wear() { return wear; },
+  get name() { return $('name').textContent; }, get speed() { return speed; }, set speed(s) { setSpeed(s); },
+  shades: WEAR, stamp, plural, sides, ranked, timeline, turn: () => turnAt(), color: who => agents.get(who).color, pause: () => play(false),
+  begin(ctx, w, h) {
+    film = { later: [], y: h / 2, was: T, screen: g };
+    g = ctx; Object.assign(view, { w, h, dpr: 1 }); playing = true; live = false; picked = hovered = over = null; bars = null;
+    moveTo(0); world.ghosts = []; world.patient = true; cam.auto = true; Object.assign(cam, { x: w / 2, y: h / 2, z: 1 });
+    for (const a of agents.values()) { a.cur = []; a.seen = -1e9; }
+  },
+  move: t => moveTo(t),
+  paint(dt, y) {                                // the same easing as frame(), on the video's clock
+    film.y = y;
+    const k = calm ? 1 : Math.max(speed > 8 ? .5 : 0, 1 - Math.exp(-dt * 7));
+    world.settle(k); fit(Math.min(k, 1 - Math.exp(-dt * 9))); paint(0, k);
+  },
+  end() {
+    const f = film; film = null; g = f.screen; world.patient = false; playing = false; bars = null;
+    measure(); moveTo(f.was); for (const go of f.later) go(); panel(); stir();
+  },
+});
 
 // ---- folder picker
 
@@ -527,7 +561,6 @@ const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); i
   relive = back.live; resume = back.at;
   load(p, back.want);
 };
-$('begin').onclick = () => $('open').click();
 addEventListener('hashchange', fromHash);
 reset(); legend(); requestAnimationFrame(frame); fromHash();
 window.codemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, get evs() { return evs; }, get turns() { return turns; }, get totals() { return totals; }, seek, jumpTo };   // for test/

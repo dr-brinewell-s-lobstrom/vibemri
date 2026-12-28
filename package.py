@@ -11,7 +11,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ["LICENSE", "codemri.sh", "serve.py", "gitcore.py", "sessions.py", "redact.py", "record.py", "winfront.py", "make_sample.py",
-         "web/index.html", "web/app.js", "web/map.js", "web/style.css", "web/logo.jpg", "web/mark.png",
+         "web/index.html", "web/app.js", "web/map.js", "web/film.js", "web/style.css", "web/logo.jpg", "web/mark.png",
          "test/check_replay.py", "test/check_secrets.py", "test/check_share.py", "test/hook_time.py", "test/list_events.py",
          "test/scan_history.py", "test/shot.mjs"]
 

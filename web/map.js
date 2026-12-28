@@ -5,7 +5,7 @@
 const COL = 60, PITCH = 2, PAD = 4;           // one text column, one line, box padding (map units)
 const GAP = 8, DPAD = 10, DHEAD = 18;         // between boxes, inside a directory, its label
 const INK = '#9c9c9c', ADD = '#00a888', CUT = '#e76624';
-const WEAR = ['#26222f', '#3a3158', '#544692', '#7463c4', '#9887ef', '#c5bbfa'];
+export const WEAR = ['#26222f', '#3a3158', '#544692', '#7463c4', '#9887ef', '#c5bbfa'];
 
 export const PAPER = '#d9d2c0', isDoc = path => /\.(md|mdx|rst)$/i.test(path);
 export const lineCount = s => s.length / 2;
@@ -153,7 +153,7 @@ export class World {
 
   draw(g, cam, view, look) {                    // look: {glow: Map(file -> {v, color, c}), wear, picked, hovered}
     const z = cam.z, on = v => v.x * z + cam.x < view.w && (v.x + v.w) * z + cam.x > 0 && v.y * z + cam.y < view.h && (v.y + v.h) * z + cam.y > 0;
-    this.deadline = performance.now() + 5;
+    this.deadline = this.patient ? Infinity : performance.now() + 5;       // a video waits for every texture
     g.setTransform(view.dpr * z, 0, 0, view.dpr * z, view.dpr * cam.x, view.dpr * cam.y);
     const px = 1 / z;
     for (const d of [...this.dirs.values()].sort((a, b) => a.depth - b.depth)) {
