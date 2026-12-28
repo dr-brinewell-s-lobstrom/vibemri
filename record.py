@@ -70,12 +70,14 @@ def update(pr, env, paths):
     if keep:
         git([*QUIET, "update-index", "--add", "--remove", "-z", "--stdin"], cwd=pr.top, env=env,
             data="\0".join(keep).encode() + b"\0")
+    return bool(keep)
 
 
 def changed(pr, env):
-    a = git([*QUIET, "diff-files", "--name-only", "-z"], cwd=pr.top, env=env)
-    b = git([*QUIET, "ls-files", "-o", "--exclude-standard", "-z"], cwd=pr.top, env=env)
-    return [p for p in (a + b).decode("utf-8", "surrogateescape").split("\0") if p]
+    asks = (["diff-files", "--name-only", "-z"], ["ls-files", "-o", "--exclude-standard", "-z"])
+    with ThreadPoolExecutor(2) as pool:
+        out = b"".join(pool.map(lambda q: git([*QUIET, *q], cwd=pr.top, env=env), asks))
+    return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
 
 
 def ignored(pr, rel):
@@ -122,13 +124,13 @@ def repositories(folder, fresh):
     if not fresh:
         try:
             with open(cache, encoding="utf-8") as f:
-                return [Project(p) for p in json.load(f) if os.path.isdir(p)]
+                return [Project(None, k) for k in json.load(f) if os.path.isdir(k[1])]
         except (OSError, ValueError, GitError):
             pass
     found = [pr for _, pr in discover(folder)]
     os.makedirs(STORE, exist_ok=True)
     with open(cache, "w", encoding="utf-8", newline="\n") as f:
-        json.dump([pr.top for pr in found], f)
+        json.dump([pr.facts() for pr in found], f)
     return found
 
 
@@ -190,8 +192,8 @@ def record(pr, who, msg, sid, rel=None):
     with Lock(os.path.join(pr.store, "lock")):
         recs = pr.recordings()
         rec = recs[-1] if recs and recs[-1]["active"] else begin(pr, env, rel)
-        update(pr, env, [rel] if rel else changed(pr, env))
-        commit(pr, env, rec, who, msg + (f"\n\nSession: {sid}" if sid else ""))
+        if update(pr, env, [rel] if rel else changed(pr, env)):
+            commit(pr, env, rec, who, msg + (f"\n\nSession: {sid}" if sid else ""))
 
 
 def wire(target, on):

@@ -43,7 +43,12 @@ def git(args, cwd=None, env=None, data=None, ok=(0,)):
 class Project:
     """A git work tree, plus where its recordings live."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, known=None):
+        if known:                                           # as saved by facts(): saves asking git
+            self.top, self.git_dir, self.objects, self.index = known
+            self.prefix = ""
+            self.locate()
+            return
         try:
             out = git(["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir",
                        "--git-path", "objects", "--git-path", "index", "--show-prefix"], cwd=folder)
@@ -51,6 +56,12 @@ class Project:
             raise GitError(f"not a git project: {folder}") from e
         rows = out.decode("utf-8").split("\n")
         self.top, self.git_dir, self.objects, self.index, self.prefix = rows[:5]
+        self.locate()
+
+    def facts(self):
+        return [self.top, self.git_dir, self.objects, self.index]
+
+    def locate(self):
         self.name = os.path.basename(self.top) or self.top
         key = hashlib.sha1(os.path.normcase(os.path.normpath(self.top)).encode()).hexdigest()[:10]
         self.store = os.path.join(STORE, f"{re.sub(r'[^A-Za-z0-9._-]+', '-', self.name)}-{key}")
