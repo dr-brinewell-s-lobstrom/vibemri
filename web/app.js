@@ -8,7 +8,7 @@ const PLAIN = new Set(['Before recording', 'Outside Claude']);
 const REACH = .35;                              // share of an event spent getting there before the change lands
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let share = localStorage.codemri === 'share', resume = null;
+let share = localStorage.codemri === 'share', resume = null, relive = false;
 let totals, pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
 const cam = { x: 0, y: 0, z: 1, auto: true }, view = { w: 1, h: 1, dpr: 1 };
 const map = $('map'), g = map.getContext('2d'), line = $('line'), lg = line.getContext('2d');
@@ -24,6 +24,20 @@ const stir = (ms = 1500) => { wake = Math.max(wake, performance.now() + ms); };
 
 function splash(on) {                          // the picture, until there is a map to show
   $('splash').hidden = !on; $('begin').hidden = !!project; $('wait').hidden = !project;
+}
+
+// The server went away, most likely to be restarted. Wait for it, then reload the page itself, since
+// it may have changed too, and carry on from the same place.
+async function lost(want) {
+  const me = gen, back = { path: project, want, live, at: live ? null : evs[done - 1]?.c ?? null };
+  live = false; panel();
+  $(ready ? 'status' : 'wait').textContent = 'Connection lost. Reconnecting…';
+  sessionStorage.back = JSON.stringify(back);
+  for (;;) {
+    await new Promise(r => setTimeout(r, 700));
+    if (me !== gen) return;                     // another project was opened meanwhile
+    try { if ((await fetch('/style.css', { cache: 'no-store' })).ok) return location.reload(); } catch {}
+  }
 }
 
 async function load(path, want = null) {
@@ -48,13 +62,13 @@ async function load(path, want = null) {
     const rd = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let tail = ''; $('wait').textContent = 'Reading history and saved prompts…';
     for (;;) {
-      const { value, done: end } = await rd.read();
+      const { value, done: end } = await rd.read().catch(e => { if (e.name === 'AbortError') throw e; return { done: true }; });   // broken is as good as ended
       if (end || me !== gen) break;
       const rows = (tail + value).split('\n'); tail = rows.pop();
       for (const r of rows) if (r) take(JSON.parse(r), path, want);
       if (!ready) $('wait').textContent = evs.length ? `Reading history: ${evs.length.toLocaleString()} events` : 'Reading history and saved prompts…';
     }
-    if (me === gen) $('status').textContent = 'Connection to the CodeMRI server lost. Reload to reconnect.';
+    if (me === gen) lost(want);
   } catch (e) { if (e.name !== 'AbortError' && me === gen) $(ready ? 'status' : 'wait').textContent = e.message; }
 }
 
@@ -76,7 +90,8 @@ function take(m, path, want) {
     $('status').textContent = '';
     if (!ready) {
       ready = true; splash(false);
-      if (resume !== null) { let i = evs.length - 1; while (i > 0 && evs[i].c > resume) i--; resume = null; jumpTo(i); }
+      if (relive) { relive = false; goLive(); }
+      else if (resume !== null) { let i = evs.length - 1; while (i > 0 && evs[i].c > resume) i--; resume = null; jumpTo(i); }
       else if (m.live) goLive();
       else if (evs.length) { setSpeed(SPEEDS.find(s => total / s <= 180) ?? 64); play(true); }
       else { $('status').textContent = 'No commits yet. Changes appear here as they are recorded.'; live = true; }
@@ -506,7 +521,12 @@ $('cancel').onclick = () => $('picker').close();
 $('openthis').onclick = () => choose($('path').value);
 $('go').onsubmit = e => { e.preventDefault(); browse($('path').value); };
 
-const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); if (p) load(p); else splash(true); };
+const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); if (!p) return splash(true);
+  const back = JSON.parse(sessionStorage.back ?? 'null'); delete sessionStorage.back;
+  if (back?.path !== p) return load(p);
+  relive = back.live; resume = back.at;
+  load(p, back.want);
+};
 $('begin').onclick = () => $('open').click();
 addEventListener('hashchange', fromHash);
 reset(); legend(); requestAnimationFrame(frame); fromHash();

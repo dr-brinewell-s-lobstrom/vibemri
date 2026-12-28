@@ -23,7 +23,7 @@ for (const s of steps) {
   const at = s.indexOf('='), name = s.slice(0, at);
   const r = await cdp('Runtime.evaluate', { expression: `(async()=>{const C=window.codemri,nap=ms=>new Promise(r=>setTimeout(r,ms));${s.slice(at + 1)}})()`, awaitPromise: true, returnByValue: true });
   console.log(name, JSON.stringify(r.result?.value ?? r.exceptionDetails?.exception?.description ?? null));
-  const shot = await cdp('Page.captureScreenshot'); writeFileSync(join(out, name + '.png'), Buffer.from(shot.data, 'base64'));
+  const shot = await cdp('Page.captureScreenshot'); if (shot.data) writeFileSync(join(out, name + '.png'), Buffer.from(shot.data, 'base64'));
 }
 await cdp('Browser.close').catch(() => {}); ws.close(); await nap(800); edge.kill();
 try { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch {}
