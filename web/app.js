@@ -471,7 +471,10 @@ map.onpointermove = e => {
     $('tip').style.left = Math.min(e.offsetX + 14, view.w - $('tip').offsetWidth - 6) + 'px'; $('tip').style.top = Math.min(e.offsetY + 14, view.h - $('tip').offsetHeight - 6) + 'px';
   }
 };
-map.onpointerup = () => { if (grab && !grab.moved) { picked = hovered; panel(); stir(); } grab = null; map.classList.remove('drag'); };
+map.onpointerup = () => { if (grab && !grab.moved) {
+    picked = hovered; panel(); stir();
+    if (picked) $('pick').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  } grab = null; map.classList.remove('drag'); };
 map.onpointerleave = () => { hovered = null; $('tip').hidden = true; stir(200); };
 map.addEventListener('wheel', e => {
   e.preventDefault(); cam.auto = false;
