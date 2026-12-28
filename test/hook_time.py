@@ -13,4 +13,5 @@ for top in sys.argv[1:]:
     f = next(e.path for e in os.scandir(top) if e.is_file() and not e.name.startswith("."))
     print(top, "| start", fire(hook_event_name="SessionStart", cwd=top),
           "| shell", fire(tool_name="Bash", tool_input={"description": "t"}, cwd=top), fire(tool_name="Bash", tool_input={"description": "t"}, cwd=top),
+          "| prompt", fire(hook_event_name="UserPromptSubmit", prompt="t", cwd=top), "| read", fire(tool_name="Read", tool_input={"file_path": f}, cwd=top),
           "| edit", fire(tool_name="Edit", tool_input={"file_path": f}, cwd=top), "| untouched", before == sig(top))

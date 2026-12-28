@@ -1,0 +1,76 @@
+# CodeMRI
+
+Replays a project's history as a scan of its code. Every file is a small box of its real lines, placed inside its folder. Prompts go in on the left, the documents they bring in light up, and the code that changed afterwards lights up next. It covers the project from its first commit, and shows Claude Code's work live once a folder is wired.
+
+(Working names before this: *unnamedproject*, *Cartography*.)
+
+## Use
+
+```bash
+/c/tos/codemri/codemri.sh                      # viewer on http://127.0.0.1:1705/, folder picker
+/c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open
+/c/tos/codemri/codemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
+/c/tos/codemri/codemri.sh unwire /c/tos/D
+/c/tos/codemri/codemri.sh sample               # rebuild the fictional sample, sample/runabout
+```
+
+A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest).
+
+Keys: Space play/pause, Left/Right previous/next change or prompt, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; click a prompt to go to it.
+
+## Reading the map
+
+| Sign | Meaning |
+|---|---|
+| Green / orange inside a file | the exact lines added / where lines were removed |
+| Bright outline, ripple | changed, in the colour of whoever changed it |
+| Thin outline | read |
+| Cream box | a document (`.md`), in its true place in the tree |
+| White curve | from the prompt to a document, or to code when no document came first |
+| Cream curve | from a document to code changed after it |
+| `×N` on a cursor | one commit touching N files |
+| Total changes | shading by how often each file has ever changed |
+
+**Curves show order, not proof.** A cream curve means "read or edited earlier under the same prompt" (the last three documents), not that the document caused the change.
+
+Boxes grow with line count up to 500 lines, then with its square root, so vendored data files do not crowd out the work.
+
+## Who gets the credit
+
+- A commit that names Claude in `Co-Authored-By` is shown as that model; the side panel says whose name it was committed under. Git does not say who really typed a change, so older hand edits to `.md` files cannot be told apart.
+- Live: the main thread is shown by model, a subagent by its task description.
+- **Outside Claude** is anything that changed between turns: a hand edit, or another program. A hand edit made *while* Claude is working is credited to its next shell command.
+
+## Where it comes from
+
+| Source | Gives | File |
+|---|---|---|
+| git history (`log -p -U0`, first parent) | every change, reversible line by line | `gitcore.py` |
+| `~/.claude/projects` session files | past prompts, reads, edits, subagent tasks | `sessions.py` |
+| Claude Code hooks | the same, live, and kept | `record.py` |
+| `serve.py` | merges them, streams them to the page | `web/` draws: `map.js` state and layout, `app.js` playback |
+
+- **Past commits are tied to prompts** by finding the one session whose commit command was running at that second. No match, or two, means no link.
+- **Shell reads** (`cat`, `head`, `sed -n`, `grep` ...) are recognised from the command text: a cautious guess that misses some.
+- **Recordings are git commits in a private object store** under `recordings/`, chained onto the project's own history. The project's `.git` is read, never written. A recording needs its project's repository to replay: if that is deleted, or its history rewritten and garbage-collected, the recording goes with it.
+- Recordings are spliced into history where they happened. While one ran, its fine-grained edits replace the commits made in that time. Four idle hours close a recording.
+- Not recorded: files git ignores (`.env` ...), untracked files over 5 MB, folders with no git repository.
+
+**Privacy.** `recordings/` holds prompts and file contents. Keep it off the internet. The server listens on 127.0.0.1 only and refuses requests from other web pages. Nothing here sends anything anywhere.
+
+If recording seems to stop, look in `recordings/errors.log`: the hook never interrupts Claude, so it reports there. Hooks load when a session starts; sessions already open are not recorded.
+
+## Tests
+
+```bash
+python test/check_replay.py <repo>     # replays every change, compares with git, undoes it all
+python test/hook_time.py <repo>        # recorder timing, throwaway store; checks .git is untouched
+python test/list_events.py <folder> 20 # what the viewer is sent
+node test/shot.mjs <url> <outdir> name='<js>'   # headless Edge screenshots
+```
+
+Run the recorder tests with `CODEMRI_STORE` pointing at a scratch folder.
+
+## Next
+
+- 3D: only `layout()` and `draw()` in `web/map.js` would change; the events stay the same.

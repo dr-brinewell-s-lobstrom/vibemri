@@ -13,7 +13,7 @@ from datetime import datetime
 from gitcore import STORE
 
 PROJECTS = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "projects")
-VERSION = 1
+VERSION = 2
 EDITS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 LOOKS = {"cat", "head", "tail", "less", "nl", "sed", "grep", "rg", "awk", "wc", "bat"}
 
@@ -55,9 +55,14 @@ def prompt_text(row):
     c = a.get("prompt") if a else (row.get("message") or {}).get("content")
     if isinstance(c, list):
         c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
-    c = re.sub(r"<(system-reminder|local-command-\w+)>.*?</\1>", "", c or "", flags=re.S).strip()
+    return typed(c)
+
+
+def typed(c):
+    """What a person wrote, or None: Claude Code also submits notifications and command output as prompts."""
+    c = re.sub(r"<(system-reminder|task-notification|local-command-\w+)>.*?</\1>", "", c or "", flags=re.S).strip()
     c = re.sub(r"</?pasted_content[^>]*>", "", c).strip()
-    return None if not c or c.startswith("<command-") else c
+    return None if not c or c.startswith(("<command-", "<task-notification")) else c
 
 
 def digest(path):

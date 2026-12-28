@@ -19,7 +19,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from gitcore import LIVE_MAIL, STORE, GitError, Project, discover, git
-from sessions import JOURNAL, agent_label, model_name, native, shell_reads
+from sessions import JOURNAL, agent_label, model_name, native, shell_reads, typed
 
 FILE_TOOLS = {"Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -158,8 +158,9 @@ def hook(ev):
     try:
         if kind in ("SessionStart", "UserPromptSubmit"):    # whatever changed since the last event was not this session
             everywhere(repositories(cwd, kind == "SessionStart"), "Outside Claude", "Changed between prompts", "")
-            if kind == "UserPromptSubmit" and (ev.get("prompt") or "").strip():
-                note(k="prompt", sid=sid, cwd=cwd, text=ev["prompt"][:6000])
+            text = typed(ev.get("prompt")) if kind == "UserPromptSubmit" else None
+            if text:
+                note(k="prompt", sid=sid, cwd=cwd, text=text[:6000])
         elif tool == "Read":
             note(k="read", sid=sid, path=native(given["file_path"], cwd), who=author(ev))
         elif tool in FILE_TOOLS:

@@ -346,6 +346,7 @@ function legend() {
 // ---- controls
 
 $('speed').append(...SPEEDS.map(s => new Option(s + '×', s)));
+setSpeed(1);
 $('speed').onchange = e => { setSpeed(+e.target.value); live = false; panel(); };
 $('play').onclick = () => play(!playing);
 $('start').onclick = () => { playing = false; seek(0); };
