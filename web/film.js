@@ -154,16 +154,23 @@ export function setup(rig) {
     $('filmwhat').textContent = `${rig.name} from start to finish at ${rig.speed}×, 1920×1080. ${frames.length.toLocaleString()} frames; every change gets at least one.`;
     go.textContent = `Render ${clock(frames.length / fps)} video`;
   };
+  // The lowest frame rate that loses nothing: 30, unless giving every step its own frame would then stretch the video.
+  const choose = () => {
+    const [a, b] = [30, 60].map(fps => plan(rig.evs, rig.total, rig.speed, fps).length / fps), enough = a - b < Math.max(1, b * .02);
+    $('filmfps').value = enough ? 30 : 60;
+    $('filmwhy').textContent = enough ? '30 is enough at this speed: every step already has its own frame.' : `60 chosen: at 30 there are too few frames for every step, so the video would run ${clock(a - b)} longer.`;
+    measure();
+  };
   $('render').onclick = async () => {
     if (!rig.evs.length) return;
     rig.pause(); $('filmspeed').value = rig.speed; $('filmwarn').hidden = rig.share; bar.hidden = true; say(''); $('filmset').disabled = false; $('filmno').textContent = 'Cancel'; go.hidden = false; go.disabled = true;
-    measure(); box.showModal();
+    choose(); box.showModal();
     try {
       const r = await fetch('/api/render'); const { ffmpeg } = await r.json(); $('filmneed').hidden = ffmpeg; go.disabled = !ffmpeg;
     } catch { say('The CodeMRI server is not responding.'); }
   };
   $('filmfps').onchange = measure;
-  $('filmspeed').onchange = e => { rig.speed = +e.target.value; measure(); };
+  $('filmspeed').onchange = e => { rig.speed = +e.target.value; choose(); };
   $('filmno').onclick = () => { if (busy) stop = true; else box.close(); };
   box.oncancel = e => { if (busy) { e.preventDefault(); stop = true; } };
   go.onclick = async () => {

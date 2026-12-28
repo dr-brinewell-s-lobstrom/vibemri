@@ -22,7 +22,7 @@ Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down
 
 Playback never skips. At any speed each prompt, edit, change and push has the screen for at least 34 ms, so a 30 fps recording has a frame of every one; dense stretches at 64x therefore run slower than 64x. Only file reads can share a frame, and all of them are drawn.
 
-**Render MP4** (lower right) makes a 1080p video of the whole history, start to finish, at the speed you choose. It shows the length and waits for a go-ahead. It draws every frame itself instead of filming the screen, so nothing is skipped however slow the machine is. It follows the current view: Private or Share, Activity or Total, and the ticked repositories. Videos go to `renders/`. It needs [ffmpeg](https://ffmpeg.org) on the PATH; nothing else does.
+**Render MP4** (lower right) makes a 1080p video of the whole history, start to finish, at the speed you choose. It shows the length and waits for a go-ahead, and picks the lowest frame rate (30 or 60) that gives every step its own frame without lengthening the video. It draws every frame itself instead of filming the screen, so nothing is skipped however slow the machine is. It follows the current view: Private or Share, Activity or Total, and the ticked repositories. Videos go to `renders/`. It needs [ffmpeg](https://ffmpeg.org) on the PATH; nothing else does.
 
 ## Reading the map
 
