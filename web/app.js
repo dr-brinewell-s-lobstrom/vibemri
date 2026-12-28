@@ -78,7 +78,10 @@ function take(m, path, rec, want) {
   }
   m.churn = m.ch.reduce((s, c) => s + churn(c), 0);
   m.s = total; m.d = Math.min(2.4, .55 + .1 * Math.log2(1 + m.churn) + .04 * Math.min(m.ch.length, 20));
-  m.a = m.s + m.d * REACH; total = m.s + m.d; evs.push(m);
+  // Agents working at the same moment move at the same moment.
+  const p = evs.at(-1);
+  if (p?.live && m.live && p.who !== m.who && m.t - p.t <= 3) m.s = p.s + .2;
+  m.a = Math.max(m.s + m.d * REACH, p ? p.a + .01 : 0); total = Math.max(total, m.s + m.d); evs.push(m);
   if (!agents.has(m.who)) agents.set(m.who, { name: m.who, color: HUES[agents.size] ?? '#9c9c9c', cur: [], seen: -1e9 });
   bars = null; stir();
 }
@@ -152,17 +155,18 @@ function paint(now, k) {
 }
 
 function cursors(k) {
-  // The event under the playhead sends its author's cursors out: one per file, up to 40.
+  // Each event under the playhead sends its author's cursors out: one per file, up to 40.
   let i = Math.min(done, evs.length - 1);
-  if (i >= 0 && evs[i].s > T) i--;
-  const e = evs[i];
-  if (e) {
+  while (i >= 0 && evs[i].s > T) i--;
+  const active = new Map(), crowd = new Map();
+  for (let j = i; j >= 0 && j > i - 12; j--) if ((j === i || evs[j].s + evs[j].d > T) && !active.has(evs[j].who)) active.set(evs[j].who, evs[j]);
+  for (const e of active.values()) {
     const who = agents.get(e.who), spots = [];
     for (const c of [...e.ch].sort((a, b) => churn(b) - churn(a)).slice(0, 40)) {
       const f = c.f ?? world.files.get(c.from ?? c.p), v = f?.vis ?? world.dirs.get(c.p.slice(0, c.p.lastIndexOf('/')))?.vis;
       if (v) spots.push([v.x + v.w * .55, v.y + Math.min(v.h * .55, 60)]);
     }
-    who.seen = T;
+    who.seen = T; crowd.set(e.who, e.ch.length);
     const home = who.cur[0] ?? { x: spots[0]?.[0] ?? world.w / 2, y: world.h + 40 };
     spots.forEach((s, n) => { const c = who.cur[n] ??= { x: home.x, y: home.y }; c.tx = s[0]; c.ty = s[1]; c.fade = 1; });
     who.cur.forEach((c, n) => { if (n && n >= spots.length) c.fade -= k * .3; });
@@ -177,13 +181,13 @@ function cursors(k) {
       if (c.tx === undefined) return;
       const dx = c.tx - c.x, dy = c.ty - c.y; c.x += dx * quick; c.y += dy * quick;
       if (Math.abs(dx) + Math.abs(dy) > .5) stir(200);
-      if (n && who !== agents.get(e?.who)) { c.fade -= k * .3; if (c.fade <= 0) return; }
+      if (n && !active.has(who.name)) { c.fade -= k * .3; if (c.fade <= 0) return; }
       const x = c.x * cam.z + cam.x, y = c.y * cam.z + cam.y;
       g.globalAlpha = Math.max(.35, 1 - idle * .8) * (n ? Math.max(0, c.fade) * .9 : 1);
       g.fillStyle = who.color; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.lineJoin = 'round';
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + 4.5, y + 15); g.lineTo(x + 8, y + 9); g.lineTo(x + 15, y + 7); g.closePath(); g.fill(); g.stroke();
       if (n && who.cur.length > 4) return;                       // a swarm carries one label with its size
-      const tag = who.cur.length > 4 ? `${who.name} ×${e.ch.length}` : who.name;
+      const tag = who.cur.length > 4 ? `${who.name} ×${crowd.get(who.name) ?? who.cur.length}` : who.name;
       g.font = '600 11.5px system-ui, sans-serif'; const w = g.measureText(tag).width + 12;
       g.beginPath(); g.roundRect(x + 12, y + 13, w, 18, 4); g.fill();
       g.fillStyle = '#0b0b0b'; g.textBaseline = 'middle'; g.fillText(tag, x + 18, y + 22.5);
