@@ -82,7 +82,10 @@ function take(m, path, rec, want) {
   const p = evs.at(-1);
   if (p?.live && m.live && p.who !== m.who && m.t - p.t <= 3) m.s = p.s + .2;
   m.a = Math.max(m.s + m.d * REACH, p ? p.a + .01 : 0); total = Math.max(total, m.s + m.d); evs.push(m);
-  if (!agents.has(m.who)) agents.set(m.who, { name: m.who, color: HUES[agents.size] ?? '#9c9c9c', cur: [], seen: -1e9 });
+  if (!agents.has(m.who)) {                    // people and live agents each draw on the full set; names tell them apart
+    const nth = [...agents.values()].filter(a => a.live === m.live && a.name !== 'Before recording').length;
+    agents.set(m.who, { name: m.who, live: m.live, color: (m.who !== 'Before recording' && HUES[nth]) || '#9c9c9c', cur: [], seen: -1e9 });
+  }
   bars = null; stir();
 }
 
