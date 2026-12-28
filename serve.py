@@ -1,6 +1,6 @@
 """CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes.
 
-    serve.py [project] [--port 1705] [--no-open] [--no-prompts]
+    serve.py [project] [--port 2001] [--no-open] [--no-prompts]
 
 GET /api/browse?dir=     folders under dir, for the folder picker
 GET /api/project?path=   the repositories in and under a folder
@@ -235,7 +235,7 @@ def main():
     global START, SILENT
     ap = argparse.ArgumentParser(description="Replay a git project's history as a map.")
     ap.add_argument("project", nargs="?", default="")
-    ap.add_argument("--port", type=int, default=1705)
+    ap.add_argument("--port", type=int, default=2001)
     ap.add_argument("--no-open", action="store_true")
     ap.add_argument("--no-prompts", action="store_true", help="send only what git holds: for showing to other people")
     a = ap.parse_args()

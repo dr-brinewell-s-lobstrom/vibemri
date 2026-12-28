@@ -7,7 +7,7 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 ## Use
 
 ```bash
-/c/tos/codemri/codemri.sh                      # viewer on http://127.0.0.1:1705/, folder picker
+/c/tos/codemri/codemri.sh                      # viewer on http://127.0.0.1:2001/, folder picker
 /c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --no-prompts
 /c/tos/codemri/codemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
 /c/tos/codemri/codemri.sh unwire /c/tos/D
