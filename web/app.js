@@ -22,10 +22,14 @@ const stir = (ms = 1500) => { wake = Math.max(wake, performance.now() + ms); };
 
 // ---- loading
 
+function splash(on) {                          // the picture, until there is a map to show
+  $('splash').hidden = !on; $('begin').hidden = !!project; $('wait').hidden = !project;
+}
+
 async function load(path, want = null) {
   const me = ++gen;
   source?.abort(); source = new AbortController();
-  reset(); project = path;
+  reset(); project = path; splash(true);
   try {
     const info = await api('/api/project?path=' + encodeURIComponent(path));
     if (me !== gen) return;
@@ -37,21 +41,21 @@ async function load(path, want = null) {
     const some = share && info.repos.some(r => r.published);
     want ??= info.repos.filter(r => (!r.rel || r.changes <= 2000) && (!some || r.published)).map(r => r.rel);
     repos(info, want);
-    if (!want.length) { $('status').textContent = 'Tick at least one repository.'; return; }
+    if (!want.length) { $('wait').textContent = 'Tick at least one repository.'; return; }
     const q = new URLSearchParams({ path, repos: want.join('|'), mode: share ? 'share' : 'private' });
     const res = await fetch('/api/events?' + q, { signal: source.signal });
     if (!res.ok) throw new Error((await res.json()).error);
     const rd = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let tail = ''; $('status').textContent = 'Reading history and saved prompts…';
+    let tail = ''; $('wait').textContent = 'Reading history and saved prompts…';
     for (;;) {
       const { value, done: end } = await rd.read();
       if (end || me !== gen) break;
       const rows = (tail + value).split('\n'); tail = rows.pop();
       for (const r of rows) if (r) take(JSON.parse(r), path, want);
-      if (!ready) $('status').textContent = evs.length ? `Reading history: ${evs.length.toLocaleString()} events` : 'Reading history and saved prompts…';
+      if (!ready) $('wait').textContent = evs.length ? `Reading history: ${evs.length.toLocaleString()} events` : 'Reading history and saved prompts…';
     }
     if (me === gen) $('status').textContent = 'Connection to the CodeMRI server lost. Reload to reconnect.';
-  } catch (e) { if (e.name !== 'AbortError' && me === gen) $('status').textContent = e.message; }
+  } catch (e) { if (e.name !== 'AbortError' && me === gen) $(ready ? 'status' : 'wait').textContent = e.message; }
 }
 
 function repos(info, want) {
@@ -71,7 +75,7 @@ function take(m, path, want) {
   if (m.ready) {
     $('status').textContent = '';
     if (!ready) {
-      ready = true;
+      ready = true; splash(false);
       if (resume !== null) { let i = evs.length - 1; while (i > 0 && evs[i].c > resume) i--; resume = null; jumpTo(i); }
       else if (m.live) goLive();
       else if (evs.length) { setSpeed(SPEEDS.find(s => total / s <= 180) ?? 64); play(true); }
@@ -486,7 +490,8 @@ $('cancel').onclick = () => $('picker').close();
 $('openthis').onclick = () => choose($('path').value);
 $('go').onsubmit = e => { e.preventDefault(); browse($('path').value); };
 
-const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); if (p) load(p); else $('open').click(); };
+const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); if (p) load(p); else splash(true); };
+$('begin').onclick = () => $('open').click();
 addEventListener('hashchange', fromHash);
 reset(); legend(); requestAnimationFrame(frame); fromHash();
 window.codemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, get evs() { return evs; }, get turns() { return turns; }, get totals() { return totals; }, seek, jumpTo };   // for test/

@@ -26,7 +26,8 @@ from redact import scrub
 from sessions import Context
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+          "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
+          "/logo.jpg": ("logo.jpg", "image/jpeg"), "/mark.png": ("mark.png", "image/png")}
 START, LOCKED = "", False
 
 
@@ -208,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in STATIC:
                 name, kind = STATIC[url.path]
                 with open(os.path.join(HERE, "web", name), "rb") as f:
-                    self.reply(200, f.read(), kind + "; charset=utf-8")
+                    self.reply(200, f.read(), kind + ("; charset=utf-8" if kind.startswith("text") else ""))
             elif url.path == "/api/browse":
                 self.json(200, browse(q.get("dir", "")))
             elif url.path == "/api/project":

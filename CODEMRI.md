@@ -1,5 +1,7 @@
 # CodeMRI
 
+![CodeMRI: Visualize the Journey of Code.](logo.png)
+
 Replays a project's history as a scan of its code. Every file is a small box of its real lines, placed inside its folder. Prompts go in on the left, the documents they bring in light up, and the code that changed afterwards lights up next. It covers the project from its first commit, and shows Claude Code's work live once a folder is wired.
 
 (Working names before this: *unnamedproject*, *Cartography*.)
