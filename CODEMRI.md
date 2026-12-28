@@ -18,7 +18,7 @@ A folder opens as one map of every git repository in and under it, merged by tim
 
 Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; click a prompt to go to it.
 
-Playback never skips. At any speed each prompt, edit, change and push has the screen for at least 33 ms, so a 30 fps recording has a frame of every one; dense stretches at 64x therefore run slower than 64x. Only file reads can share a frame, and all of them are drawn.
+Playback never skips. At any speed each prompt, edit, change and push has the screen for at least 34 ms, so a 30 fps recording has a frame of every one; dense stretches at 64x therefore run slower than 64x. Only file reads can share a frame, and all of them are drawn.
 
 ## Reading the map
 

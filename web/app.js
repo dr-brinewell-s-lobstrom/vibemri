@@ -120,7 +120,7 @@ const jumpTo = i => { if (evs[i]) { playing = false; seek(evs[i].a + .001); } };
 
 // However fast it plays, no two steps share a frame: each prompt, edit, change and push is on
 // screen for at least one frame of a 30 fps video. File reads in between may arrive together.
-const HOLD = 33;
+const HOLD = 34;
 let held = 0;
 const nextStep = i => { while (i < evs.length && evs[i].k === 'read') i++; return evs[i]?.a ?? Infinity; };
 function advance(now, t) {
