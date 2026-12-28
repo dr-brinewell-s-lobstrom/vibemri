@@ -1,10 +1,10 @@
 """CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes.
 
-    serve.py [project] [--port 2001] [--no-open] [--no-prompts]
+    serve.py [project] [--port 2001] [--no-open] [--share]
 
 GET /api/browse?dir=     folders under dir, for the folder picker
 GET /api/project?path=   the repositories in and under a folder
-GET /api/events?path=&repos=a|b
+GET /api/events?path=&repos=a|b&mode=private|share
     One JSON object per line: prompts, reads and changes. History first, then {"ready": true}, then new
     events as they happen for as long as the browser stays connected.
     {"reset": true} means history was rewritten under us: discard and start over.
@@ -13,6 +13,7 @@ import argparse
 import heapq
 import json
 import os
+import re
 import string
 import sys
 import time
@@ -26,7 +27,7 @@ from sessions import Context
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/map.js": ("map.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
-START, SILENT = "", False
+START, LOCKED = "", False
 
 
 def browse(folder):
@@ -140,7 +141,7 @@ class Source:
 
 def follow(folder, sources):
     """Yield events, then None whenever idle, forever."""
-    ctx = Context(folder, sources, SILENT)
+    ctx = Context(folder, sources)
     yield from heapq.merge(ctx.events, *(s.pushes() for s in sources), *((ctx.link(e) for e in s.pending()) for s in sources), key=lambda e: e["c"])
     recent = [r["updated"] for s in sources for r in s.pr.recordings() if r["events"]]
     yield {"ready": True, "live": bool(recent) and time.time() - max(recent) < 900}
@@ -157,6 +158,41 @@ def follow(folder, sources):
             fresh += ctx.release(fresh)
             yield from sorted(fresh, key=lambda e: (e["c"], e.get("k") != "prompt"))
             yield {"ready": True}
+
+
+class Share:
+    """Makes events fit for other people's eyes. What was pushed is public already; everything
+    else keeps its shape (where, when, how much) and loses its words."""
+
+    def __init__(self, sources):
+        self.sources, self.names, self.seen, self.public = sources, {}, None, set()
+
+    def published(self, sha):
+        now = [len(s.pushed) for s in self.sources]
+        if now != self.seen:
+            self.seen = now
+            for s in self.sources:
+                last = max((s.where.get(p[4], -1) for p in s.pushed), default=-1)
+                self.public |= {c for c, _ in s.chain[:last + 1]}
+        return sha in self.public
+
+    def __call__(self, ev):
+        k, who = ev.get("k"), ev.get("who")
+        if k == "prompt":
+            return dict(ev, text=None)
+        if k == "push" or "who" not in ev:
+            return ev
+        ev = dict(ev, by=None)
+        out = not k and not ev["live"] and self.published(ev["id"])
+        if not out and not re.fullmatch(r"Claude( \w+ [\d.]+)?|Outside Claude|Before recording", who):
+            kind = "Subagent" if k or ev["live"] else "Author"
+            ev["who"] = self.names.setdefault(who, f"{kind} {sum(n.startswith(kind) for n in self.names.values()) + 1}")
+        if not k:
+            if ev["live"]:
+                ev["msg"] = "Shell command" if ev["msg"].startswith(("Bash", "PowerShell")) else scrub(ev["msg"])
+            else:
+                ev["msg"] = scrub(ev["msg"]) if out else "Unpublished change"
+        return ev
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -177,24 +213,25 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(200, browse(q.get("dir", "")))
             elif url.path == "/api/project":
                 path = q.get("path", "")
-                repos = [{"rel": rel, "name": pr.name, "changes": count(pr)}
+                repos = [{"rel": rel, "name": pr.name, "changes": count(pr), "published": bool(pr.pushes())}
                          for rel, pr in discover(path)]
-                self.json(200, {"path": path, "name": os.path.basename(path.rstrip("/\\")) or path, "repos": repos})
+                self.json(200, {"path": path, "name": os.path.basename(path.rstrip("/\\")) or path, "repos": repos, "locked": LOCKED})
             elif url.path == "/api/events":
                 want = q.get("repos", "").split("|")
                 folder = q.get("path", "")
-                self.stream(folder, [Source(rel, pr) for rel, pr in discover(folder) if rel in want])
+                self.stream(folder, [Source(rel, pr) for rel, pr in discover(folder) if rel in want], LOCKED or q.get("mode") == "share")
             else:
                 self.send_error(404)
         except (GitError, OSError) as e:
             if not isinstance(e, ConnectionError):
                 self.json(400, {"error": str(e)})
 
-    def stream(self, folder, sources):
+    def stream(self, folder, sources, share):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        fit = Share(sources) if share else lambda ev: ev
         try:
             for ev in follow(folder, sources):
                 if ev is None:
@@ -202,9 +239,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     time.sleep(.25)
                 else:
-                    for k in ("text", "msg"):       # a last net: commit messages, and digests from before the filter
-                        if ev.get(k):
-                            ev[k] = scrub(ev[k])
+                    ev = fit(ev)
+                    if ev.get("msg"):
+                        ev["msg"] = scrub(ev["msg"], places=False)
                     self.wfile.write(json.dumps(ev, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
         except ConnectionError:
             pass
@@ -232,14 +269,14 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global START, SILENT
+    global START, LOCKED
     ap = argparse.ArgumentParser(description="Replay a git project's history as a map.")
     ap.add_argument("project", nargs="?", default="")
     ap.add_argument("--port", type=int, default=2001)
     ap.add_argument("--no-open", action="store_true")
-    ap.add_argument("--no-prompts", action="store_true", help="send only what git holds: for showing to other people")
+    ap.add_argument("--share", action="store_true", help="Share mode only; the page cannot switch to Private")
     a = ap.parse_args()
-    SILENT = a.no_prompts
+    LOCKED = a.share
     url = f"http://127.0.0.1:{a.port}/"
     if a.project:
         try:

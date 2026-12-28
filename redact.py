@@ -1,8 +1,12 @@
-"""Keeps secrets out of what CodeMRI stores and shows. Used on every prompt, message and path."""
+"""Keeps secrets out of what CodeMRI stores and shows.
+
+Keys, tokens and passwords are removed always, before anything is stored: a map has no
+use for them. Addresses of machines are kept for private use and removed for sharing."""
 import math
 import re
 
 HOLE = "[removed]"
+PLACES = ("user@host", "public IP address")
 RULES = [  # (what it is, pattern); a group named `s` is the part to remove, otherwise the whole match
     ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"),
     ("ssh public key", r"\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-\S+) [A-Za-z0-9+/=]{40,}"),
@@ -28,7 +32,7 @@ def _random(s):
     return -sum(s.count(c) / len(s) * math.log2(s.count(c) / len(s)) for c in set(s)) > 4.2
 
 
-def scrub(text, found=None):
+def scrub(text, found=None, places=True):
     def cut(name):
         def one(m):
             if found is not None:
@@ -39,6 +43,8 @@ def scrub(text, found=None):
             return HOLE
         return one
     for name, rule in RULES:
+        if name in PLACES and not places:
+            continue
         text = rule.sub(cut(name), text)
     return LONG.sub(lambda m: cut("random-looking string")(m) if _random(m[0]) else m[0], text or "")
 

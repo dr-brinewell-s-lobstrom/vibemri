@@ -8,6 +8,7 @@ const PLAIN = new Set(['Before recording', 'Outside Claude']);
 const REACH = .35;                              // share of an event spent getting there before the change lands
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+let share = localStorage.codemri === 'share', resume = null;
 let pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
 const cam = { x: 0, y: 0, z: 1, auto: true }, view = { w: 1, h: 1, dpr: 1 };
 const map = $('map'), g = map.getContext('2d'), line = $('line'), lg = line.getContext('2d');
@@ -30,10 +31,14 @@ async function load(path, want = null) {
     if (me !== gen) return;
     $('name').textContent = info.name; document.title = info.name + ' – CodeMRI';
     // Vendored projects can bring tens of thousands of commits of other people's work: those start unticked.
-    want ??= info.repos.filter(r => !r.rel || r.changes <= 2000).map(r => r.rel);
+    if (info.locked) { share = true; $('modeP').disabled = true; }
+    audience();
+    // When sharing, so do repositories never pushed, if there is a published one to show instead.
+    const some = share && info.repos.some(r => r.published);
+    want ??= info.repos.filter(r => (!r.rel || r.changes <= 2000) && (!some || r.published)).map(r => r.rel);
     repos(info, want);
     if (!want.length) { $('status').textContent = 'Tick at least one repository.'; return; }
-    const q = new URLSearchParams({ path, repos: want.join('|') });
+    const q = new URLSearchParams({ path, repos: want.join('|'), mode: share ? 'share' : 'private' });
     const res = await fetch('/api/events?' + q, { signal: source.signal });
     if (!res.ok) throw new Error((await res.json()).error);
     const rd = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -67,7 +72,8 @@ function take(m, path, want) {
     $('status').textContent = '';
     if (!ready) {
       ready = true;
-      if (m.live) goLive();
+      if (resume !== null) { let i = evs.length - 1; while (i > 0 && evs[i].c > resume) i--; resume = null; jumpTo(i); }
+      else if (m.live) goLive();
       else if (evs.length) { setSpeed(SPEEDS.find(s => total / s <= 180) ?? 64); play(true); }
       else { $('status').textContent = 'No commits yet. Changes appear here as they are recorded.'; live = true; }
     }
@@ -272,7 +278,7 @@ const turnAt = () => { for (let i = done - 1, n = 0; i >= 0 && n < 60; i--, n++)
 
 function card(m) {
   if (turns.has(m.id)) return;
-  const b = el('button', null, el('small', stamp(m.t)), el('p', m.text));
+  const b = el('button', null, el('small', stamp(m.t)), el('p', m.text ?? `Prompt ${turns.size + 1}`));
   b.onclick = () => jumpTo(m.i);
   const li = el('li', null, b);
   if (m.n === 0) li.className = 'idle';
@@ -383,6 +389,14 @@ $('side').onclick = () => { const off = document.body.classList.toggle('noprompt
 $('live').onclick = goLive;
 $('fit').onclick = () => { cam.auto = true; stir(); };
 $('unpick').onclick = () => { picked = null; panel(); stir(); };
+const audience = () => { $('modeP').setAttribute('aria-pressed', !share); $('modeS').setAttribute('aria-pressed', share); };
+function watchedBy(others) {                    // reloads from the server, which is what does the hiding
+  if (others === share) return;
+  share = others; localStorage.codemri = share ? 'share' : 'private'; audience();
+  if (project) { resume = evs[done - 1]?.c ?? null; load(project); }
+}
+$('modeP').onclick = () => watchedBy(false); $('modeS').onclick = () => watchedBy(true);
+audience();
 const mode = w => { wear = w; $('modeA').setAttribute('aria-pressed', !w); $('modeW').setAttribute('aria-pressed', w); legend(); stir(); };
 $('modeA').onclick = () => mode(false); $('modeW').onclick = () => mode(true);
 
@@ -400,7 +414,7 @@ line.onpointerdown = e => { line.setPointerCapture(e.pointerId); playing = false
 line.onpointermove = e => {
   over = e.offsetX; stir(100);
   if (line.hasPointerCapture(e.pointerId)) seek(e.offsetX / line.clientWidth * total);
-  const n = evs[Math.max(0, upto(e.offsetX / line.clientWidth * total) - 1)]; line.title = n ? `${n.msg ?? (n.k === 'push' ? `Pushed to ${n.label}` : n.k === 'prompt' ? 'Prompt: ' + n.text.slice(0, 200) : (n.k === 'read' ? 'Read ' : 'Edited ') + n.p)}\n${stamp(n.t)}` : '';
+  const n = evs[Math.max(0, upto(e.offsetX / line.clientWidth * total) - 1)]; line.title = n ? `${n.msg ?? (n.k === 'push' ? `Pushed to ${n.label}` : n.k === 'prompt' ? 'Prompt' + (n.text ? ': ' + n.text.slice(0, 200) : '') : (n.k === 'read' ? 'Read ' : 'Edited ') + n.p)}\n${stamp(n.t)}` : '';
 };
 line.onpointerleave = () => { over = null; stir(100); };
 

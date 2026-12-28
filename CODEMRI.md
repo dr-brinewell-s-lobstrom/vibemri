@@ -8,7 +8,7 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 
 ```bash
 /c/tos/codemri/codemri.sh                      # viewer on http://127.0.0.1:2001/, folder picker
-/c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --no-prompts
+/c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --share
 /c/tos/codemri/codemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
 /c/tos/codemri/codemri.sh unwire /c/tos/D
 /c/tos/codemri/codemri.sh sample               # rebuild the fictional sample, sample/runabout
@@ -58,7 +58,21 @@ Boxes grow with line count up to 500 lines, then with its square root, so vendor
 - Recordings are spliced into history where they happened. While one ran, its fine-grained edits replace the commits made in that time. Four idle hours close a recording.
 - Not recorded: files git ignores (`.env` ...), untracked files over 5 MB, folders with no git repository.
 
-**Secrets.** `redact.py` replaces keys, tokens, passwords, `user@host` addresses and public IPs with `[removed]` before a prompt is stored, and again before anything is shown. Files that look like keys by name, or hold a private key or known token, are never recorded. This is pattern matching: a password written as an ordinary word gets through, and so does plain-language description of a server. **To show CodeMRI to anyone else, start it with `--no-prompts`**, which sends only what git holds.
+**Private and Share** (switch in the header). The server does the hiding, so in Share the page never receives what is hidden.
+
+| | Private | Share |
+|---|---|---|
+| Prompts | full text | numbered cards; the curves still run |
+| Commit messages | all | only commits already pushed; others read "Unpublished change" |
+| Names | commit authors, subagent tasks | authors of pushed commits; otherwise "Author 1", "Subagent 1" |
+| Server addresses, `user@host` | shown | removed |
+| Repositories never pushed | ticked | start unticked, if the folder has a published one |
+| File and folder names, line shapes, dates | shown | **shown** |
+| Keys, tokens, passwords | removed | removed |
+
+`codemri.sh <project> --share` starts a server that cannot be switched to Private. The folder picker shows local folder names in either mode.
+
+**Secrets.** `redact.py` takes keys, tokens and passwords out before a prompt is stored, in both modes. Files that look like keys by name, or hold a private key or known token, are never recorded. This is pattern matching: a password written as an ordinary word gets through to Private.
 
 **Privacy.** `recordings/` holds prompts and file contents. Keep it off the internet. The server listens on 127.0.0.1 only and refuses requests from other web pages. Nothing here sends anything anywhere.
 

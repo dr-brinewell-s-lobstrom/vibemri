@@ -25,6 +25,8 @@ try:
     for name, body in {"ok.txt": "fine\n", "server.pem": "anything\n", "notes.txt": KEY + "\n"}.items():
         with open(os.path.join(top, name), "w") as f:
             f.write(body)
+    with open(os.path.join(top, "b.txt"), "w") as f:
+        f.write("b\n")
     fire(tool_name="Bash", tool_input={"command": "cat server.pem", "description": "login password=hunter2x"})
     feed = subprocess.run([sys.executable, os.path.join(ROOT, "test", "list_events.py"), top], env=env, capture_output=True, text=True).stdout
     assert "ok.txt" in feed and "server.pem" not in feed and "notes.txt" not in feed, feed
@@ -36,8 +38,24 @@ try:
     for i in ids:
         raw += subprocess.run(["git", "cat-file", "-p", i], cwd=top, env=clean_env({"GIT_OBJECT_DIRECTORY": objs}), capture_output=True).stdout.decode("utf-8", "replace")
     assert not os.path.exists(os.path.join(store, "errors.log")), open(os.path.join(store, "errors.log")).read()
+    PLACES = ("root@203.0.114.9", "ssh me@box.example.com")
     for text, bad in FAKES.items():
-        assert bad not in raw, "leaked: " + text[:20]
-    print(f"ok: {len(FAKES)} fake secrets, none in the filter's output, the journal, {len(ids)} stored objects or the feed")
+        assert text in PLACES or bad not in raw, "leaked: " + text[:20]
+    fire(tool_name="Write", tool_input={"file_path": os.path.join(top, "b.txt")}, agent_id="abcd", agent_type="secret plan")
+    os.environ["CODEMRI_STORE"] = store
+    import gitcore, sessions, serve
+    gitcore.STORE = sessions.STORE = store
+    sessions.JOURNAL = os.path.join(store, "journal.jsonl")
+    src = [serve.Source("", gitcore.Project(top))]
+    fit, seen = serve.Share(src), []
+    for e in serve.follow(top, src):
+        if e and e.get("ready"):
+            break
+        seen.append(fit(e))
+    words = json.dumps(seen)
+    assert any(e.get("k") == "prompt" for e in seen) and any(e.get("msg") == "Unpublished change" for e in seen)
+    for bad in [*FAKES.values(), "deploy with", "secret plan", "login", '"start"', '"t"']:
+        assert bad not in words.replace('"t":', ""), "shared: " + bad[:12]
+    print(f"ok: {len(FAKES)} fake secrets, no credential in the journal or {len(ids)} stored objects; nothing private in the shared feed")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

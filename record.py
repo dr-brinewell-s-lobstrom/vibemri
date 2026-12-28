@@ -99,7 +99,7 @@ def commit(pr, env, rec, who, msg):
         return
     e = dict(env, GIT_AUTHOR_NAME=who, GIT_COMMITTER_NAME=who, GIT_AUTHOR_EMAIL=LIVE_MAIL, GIT_COMMITTER_EMAIL=LIVE_MAIL)
     sha = git(["commit-tree", tree, *(["-p", rec["tip"]] if rec["tip"] else [])], cwd=pr.top, env=e,
-              data=scrub(msg).encode("utf-8", "replace")).decode().strip()
+              data=scrub(msg, places=False).encode("utf-8", "replace")).decode().strip()
     with open(os.path.join(pr.store, rec["id"] + ".log"), "ab") as f:
         f.write(f"{sha} {tree}\n".encode())
     rec.update(tip=sha, tree=tree)
@@ -168,7 +168,7 @@ def hook(ev):
             everywhere(repositories(cwd, kind == "SessionStart"), "Outside Claude", "Changed between prompts", "")
             text = typed(ev.get("prompt")) if kind == "UserPromptSubmit" else None
             if text:
-                note(k="prompt", sid=sid, cwd=cwd, text=scrub(text)[:6000])
+                note(k="prompt", sid=sid, cwd=cwd, text=scrub(text, places=False)[:6000])
         elif tool == "Read":
             note(k="read", sid=sid, path=native(given["file_path"], cwd), who=author(ev))
         elif tool in FILE_TOOLS:
