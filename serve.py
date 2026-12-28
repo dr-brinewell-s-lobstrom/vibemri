@@ -165,25 +165,25 @@ class Share:
     else keeps its shape (where, when, how much) and loses its words."""
 
     def __init__(self, sources):
-        self.sources, self.names, self.seen, self.public = sources, {}, None, set()
+        self.sources, self.names = sources, {}
+        self.read_pushes()
 
-    def published(self, sha):
-        now = [len(s.pushed) for s in self.sources]
-        if now != self.seen:
-            self.seen = now
-            for s in self.sources:
-                last = max((s.where.get(p[4], -1) for p in s.pushed), default=-1)
-                self.public |= {c for c, _ in s.chain[:last + 1]}
-        return sha in self.public
+    def read_pushes(self):
+        self.public = set()
+        for s in self.sources:
+            last = max((s.where.get(p[4], -1) for p in s.pr.pushes()), default=-1)
+            self.public |= {sha for sha, _ in s.chain[:last + 1]}
 
     def __call__(self, ev):
         k, who = ev.get("k"), ev.get("who")
         if k == "prompt":
             return dict(ev, text=None)
-        if k == "push" or "who" not in ev:
+        if k == "push":
+            self.read_pushes()                      # it may be happening now
+        if "who" not in ev:
             return ev
         ev = dict(ev, by=None)
-        out = not k and not ev["live"] and self.published(ev["id"])
+        out = not k and not ev["live"] and ev["id"] in self.public
         if not out and not re.fullmatch(r"Claude( \w+ [\d.]+)?|Outside Claude|Before recording", who):
             kind = "Subagent" if k or ev["live"] else "Author"
             ev["who"] = self.names.setdefault(who, f"{kind} {sum(n.startswith(kind) for n in self.names.values()) + 1}")
