@@ -64,6 +64,7 @@ class Source:
         # Marked, so it cannot collide with files the outer repository once kept at the same path.
         self.prefix = f"{rel} (own repo)/" if rel else ""
         self.sig = self.shown = None
+        self.rel, self.pushed = rel, set()
         self.main, self.tips = -1, {}               # position in self.chain; how far into each recording
         self.read_chain()
 
@@ -117,17 +118,28 @@ class Source:
                 self.main += 1
         yield from self.commits(len(self.chain) - 1)
 
+    def pushes(self):
+        """New pushes, as events. The link goes to the commit that was pushed."""
+        for p in self.pr.pushes(self.pushed):
+            t, remote, branch, old, new = p
+            link, label = self.pr.web_address(remote)
+            a, b = self.where.get(old, -1), self.where.get(new)
+            yield {"k": "push", "t": t, "c": t, "repo": self.rel, "at": self.prefix.rstrip("/"), "branch": branch, "home": link, "label": label,
+                   "link": f"{link}/commit/{new}" if link and link.startswith("https://github.com/") else link,
+                   "commits": b - a if b is not None and (a >= 0 or not old.strip("0")) else None, "first": not self.pushed, "ch": []}
+            self.pushed.add(p)
+
     def news(self):
         """Events since last time, or None if the past itself was rewritten."""
         if self.changed() and not self.read_chain():
             return None
-        return list(self.pending())
+        return list(self.pending()) + list(self.pushes())
 
 
 def follow(folder, sources):
     """Yield events, then None whenever idle, forever."""
     ctx = Context(folder, sources)
-    yield from heapq.merge(ctx.events, *((ctx.link(e) for e in s.pending()) for s in sources), key=lambda e: e["c"])
+    yield from heapq.merge(ctx.events, *(s.pushes() for s in sources), *((ctx.link(e) for e in s.pending()) for s in sources), key=lambda e: e["c"])
     recent = [r["updated"] for s in sources for r in s.pr.recordings() if r["events"]]
     yield {"ready": True, "live": bool(recent) and time.time() - max(recent) < 900}
     while True:
@@ -138,7 +150,7 @@ def follow(folder, sources):
             if new is None:
                 yield {"reset": True}
                 return
-            fresh += [ctx.link(e) for e in new]
+            fresh += [e if e.get("k") == "push" else ctx.link(e) for e in new]
         if fresh:
             fresh += ctx.release(fresh)
             yield from sorted(fresh, key=lambda e: (e["c"], e.get("k") != "prompt"))

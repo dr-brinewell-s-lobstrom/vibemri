@@ -81,6 +81,28 @@ class Project:
     def head(self):
         return git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], cwd=self.top, ok=(0, 1, 128)).decode().strip()
 
+    def pushes(self, skip=()):
+        """Every push made from this machine, from git's own log of them: [(time, remote, branch, old, new)].
+        Purely local; the remote is never contacted. git forgets entries after about 90 days unless told otherwise."""
+        root, out = os.path.join(os.path.dirname(self.objects), "logs", "refs", "remotes"), []
+        for base, _, names in os.walk(root):
+            for n in names:
+                remote, _, branch = os.path.relpath(os.path.join(base, n), root).replace("\\", "/").partition("/")
+                with open(os.path.join(base, n), encoding="utf-8", errors="replace") as f:
+                    for row in f:
+                        who, _, why = row.rstrip("\n").partition("\t")
+                        if why.startswith("update by push"):
+                            w = who.split()
+                            out.append((int(w[-2]), remote, branch, w[0], w[1]))
+        return sorted(p for p in out if p not in skip)
+
+    def web_address(self, remote):
+        """(link or None, label) for a remote, with any user name or token taken out."""
+        url = git(["remote", "get-url", remote], cwd=self.top, ok=(0, 2, 128)).decode("utf-8", "replace").strip()
+        m = re.match(r"(?:https?://|ssh://)(?:[^/@]*@)?([^/:]+)(?::\d+)?/(.+?)(?:\.git)?/?$", url) or \
+            re.match(r"(?:[\w.-]+@)?([\w.-]+\.\w+):(?!/)(.+?)(?:\.git)?/?$", url)
+        return (f"https://{m[1]}/{m[2]}", f"{m[1]}/{m[2]}") if m else (None, remote)
+
     # -- recordings: <store>/<id>.log holds one "commit tree" line per event, after a JSON header line
 
     def recordings(self):

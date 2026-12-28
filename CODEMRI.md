@@ -16,7 +16,7 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 
 A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest).
 
-Keys: Space play/pause, Left/Right previous/next change or prompt, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; click a prompt to go to it.
+Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; click a prompt to go to it.
 
 ## Reading the map
 
@@ -29,6 +29,7 @@ Keys: Space play/pause, Left/Right previous/next change or prompt, Up/Down speed
 | White curve | from the prompt to a document, or to code when no document came first |
 | Cream curve | from a document to code changed after it |
 | `×N` on a cursor | one commit touching N files |
+| White flare, flag on the timeline | a push; the link to the published repository appears from the first one on |
 | Total changes | shading by how often each file has ever changed |
 
 **Curves show order, not proof.** A cream curve means "read or edited earlier under the same prompt" (the last three documents), not that the document caused the change.
@@ -46,6 +47,7 @@ Boxes grow with line count up to 500 lines, then with its square root, so vendor
 | Source | Gives | File |
 |---|---|---|
 | git history (`log -p -U0`, first parent) | every change, reversible line by line | `gitcore.py` |
+| git's log of pushes (`logs/refs/remotes`) | each push made from this machine; kept about 90 days by default | `gitcore.py` |
 | `~/.claude/projects` session files | past prompts, reads, edits, subagent tasks | `sessions.py` |
 | Claude Code hooks | the same, live, and kept | `record.py` |
 | `serve.py` | merges them, streams them to the page | `web/` draws: `map.js` state and layout, `app.js` playback |

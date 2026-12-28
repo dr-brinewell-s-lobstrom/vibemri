@@ -35,3 +35,4 @@ dialog { width: min(620px, 92vw); background: var(--surface); color: var(--ink);
 #prompts [aria-current] button { background: #262626; border-color: var(--ink); color: var(--ink); } #prompts [aria-current] p { -webkit-line-clamp: 12; }
 .noprompts #left { display: none; } #side[aria-pressed=true] { background: var(--ink); color: #191919; } #legend { flex-wrap: wrap; right: 14px; width: fit-content; }
 @media (max-width: 1150px) { #right { display: none; } }
+a { color: #6aabf1; } #links { display: flex; gap: 12px; } #pushed { color: var(--ink2); }

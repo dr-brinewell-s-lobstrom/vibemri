@@ -8,12 +8,12 @@ const PLAIN = new Set(['Before recording', 'Outside Claude']);
 const REACH = .35;                              // share of an event spent getting there before the change lands
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
+let pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
 const cam = { x: 0, y: 0, z: 1, auto: true }, view = { w: 1, h: 1, dpr: 1 };
 const map = $('map'), g = map.getContext('2d'), line = $('line'), lg = line.getContext('2d');
 
 function reset() {
-  turns = new Map(); cards = []; shownTurn = shownChange = null; $('prompts').replaceChildren();
+  pushes = []; turns = new Map(); cards = []; shownTurn = shownChange = null; $('prompts').replaceChildren();
   world = new World(); evs = []; agents = new Map(); T = 0; total = 0; done = 0; playing = false; live = false; ready = false;
   picked = hovered = null; cam.auto = true; stir(); panel();
 }
@@ -74,13 +74,14 @@ function take(m, path, want) {
     return stir();
   }
   m.churn = m.ch.reduce((s, c) => s + churn(c), 0);
-  m.s = total; m.d = m.k === 'prompt' ? (m.n === 0 ? .3 : .9) : m.k === 'read' ? .04 : m.k === 'touch' ? .25 : Math.min(2.4, .55 + .1 * Math.log2(1 + m.churn) + .04 * Math.min(m.ch.length, 20));
+  m.s = total; m.d = m.k === 'prompt' ? (m.n === 0 ? .3 : .9) : m.k === 'push' ? 1.8 : m.k === 'read' ? .04 : m.k === 'touch' ? .25 : Math.min(2.4, .55 + .1 * Math.log2(1 + m.churn) + .04 * Math.min(m.ch.length, 20));
   // Agents working at the same moment move at the same moment.
   const p = evs.at(-1);
   m.i = evs.length; m.nc = (p?.nc ?? 0) + (m.k ? 0 : 1); m.lc = m.k ? p?.lc ?? -1 : m.i;     // changes so far, and the latest one
   if (p?.live && m.live && p.who !== m.who && m.t - p.t <= 3) m.s = p.s + .2;
   m.a = Math.max(m.s + m.d * REACH, p ? p.a + .01 : 0); total = Math.max(total, m.s + m.d); evs.push(m);
   if (m.k === 'prompt') card(m);
+  if (m.k === 'push') pushes.push(m);
   turns.get(m.turn)?.evs.push(m);
   if (m.who && !agents.has(m.who)) {                    // models draw on the full set, and so do subagents and people; names tell them apart
     const nth = [...agents.values()].filter(a => a.name.startsWith('Claude') === m.who.startsWith('Claude') && !PLAIN.has(a.name)).length;
@@ -118,7 +119,7 @@ function frame(now) {
   if (playing && T < total) {
     const rate = live ? Math.max(1, (total - T) / 3) : speed, before = done;
     moveTo(T + dt * rate);
-    if (done !== before && (evs[done - 1]?.lc !== shownChange || turnAt() !== shownTurn)) panel();
+    if (done !== before && (evs[done - 1]?.lc !== shownChange || evs[done - 1]?.k === 'push' || turnAt() !== shownTurn)) panel();
     if (T >= total && !live) { playing = false; panel(); }
   }
   if (now > wake) return;
@@ -137,10 +138,11 @@ function fit(k) {
 
 function paint(now, k) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, map.width, map.height);
-  const span = 2.6 * (playing && !live ? Math.max(1, speed ** .6) : 1), glow = new Map(), rings = [];
+  const span = 2.6 * (playing && !live ? Math.max(1, speed ** .6) : 1), glow = new Map(), rings = [], beams = [];
   for (let i = done - 1; i >= 0 && i > done - 1500; i--) {
     const e = evs[i], age = (T - e.a) / span; if (age > 1) break;
-    if (e.k === 'prompt') continue;
+    if (e.k === 'push' && age < .75) beams.push([e, age / .75]);
+    if (e.k === 'prompt' || e.k === 'push') continue;
     const color = agents.get(e.who).color;
     if (e.k) {
       if (e.f && !glow.has(e.f)) glow.set(e.f, { v: (1 - age) ** 1.4 * (e.k === 'read' ? .7 : 1), color, faint: e.k === 'read' });
@@ -157,6 +159,16 @@ function paint(now, k) {
   for (const [v, a, color, n] of rings) {
     g.globalAlpha = 1 - a; g.strokeStyle = color; g.lineWidth = 2;
     g.beginPath(); g.arc((v.x + v.w / 2) * cam.z + cam.x, (v.y + v.h / 2) * cam.z + cam.y, 6 + a * (12 + 7 * Math.log2(1 + n)), 0, 7); g.stroke();
+  }
+  for (const [e, a] of beams) {                 // a push: the published region flares, and says where it went
+    const v = world.dirs.get(e.at)?.vis ?? { x: 0, y: 0, w: world.w, h: world.h };
+    const x = v.x * cam.z + cam.x, y = v.y * cam.z + cam.y, w = v.w * cam.z, h = v.h * cam.z, out = a * 16;
+    g.globalAlpha = 1 - a; g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(x - out, y - out, w + out * 2, h + out * 2);
+    g.globalAlpha = Math.min(1, (1 - a) * 2); g.font = '600 14px system-ui, sans-serif';
+    const text = `↑ ${e.first ? 'First push' : 'Pushed'} to ${e.label}`, tw = g.measureText(text).width + 20;
+    const tx = Math.max(6, Math.min(view.w - tw - 6, x + (w - tw) / 2)), ty = Math.max(6, y + h / 2 - 15);
+    g.fillStyle = '#efefef'; g.beginPath(); g.roundRect(tx, ty, tw, 30, 6); g.fill();
+    g.fillStyle = '#0b0b0b'; g.textBaseline = 'middle'; g.fillText(text, tx + 10, ty + 16);
   }
   g.globalAlpha = 1;
   cursors(k);
@@ -294,6 +306,11 @@ function timeline() {
     const t = Math.max(2, Math.log1p(v) / top * (h - 14));
     lg.fillStyle = i * 4 <= x ? (l ? '#efefef' : '#9c9c9c') : (l ? '#666' : '#474747'); lg.fillRect(i * 4, h - t, 3, t);
   });
+  for (const e of pushes) {                     // pushes: a flag at the foot of the line
+    const px = e.a / total * w; lg.fillStyle = e.a <= T ? '#fff' : '#9c9c9c';
+    lg.beginPath(); lg.moveTo(px, h - 9); lg.lineTo(px + 4.5, h); lg.lineTo(px - 4.5, h); lg.closePath(); lg.fill();
+    lg.strokeStyle = '#191919'; lg.lineWidth = 1; lg.stroke();
+  }
   lg.fillStyle = '#efefef'; lg.fillRect(Math.max(0, Math.min(w - 2, x - 1)), 0, 2, h);
   if (over !== null) { lg.fillStyle = 'rgba(255,255,255,.35)'; lg.fillRect(over, 0, 1, h); }
 }
@@ -329,6 +346,14 @@ function panel() {
     const rank = [...by].sort((a, b) => b[1] - a[1]).slice(0, 8);
     for (const [k, v] of rank) { const bar = el('i'); bar.style.width = v / rank[0][1] * 100 + '%'; $('areas').append(el('li', null, el('div', null, el('span', k), el('b', v.toLocaleString())), bar)); }
   }
+  const past = pushes.filter(p => p.i < done), newest = past.at(-1), homes = new Map(past.map(p => [p.home ?? p.label, p]));
+  $('links').replaceChildren(...[...homes.values()].map(p => { const a = el('a', p.label); if (p.home) { a.href = p.home; a.target = '_blank'; a.rel = 'noopener noreferrer'; } return a; }));
+  $('pub').hidden = !newest;
+  if (newest) {
+    const same = pushes.filter(p => p.label === newest.label);
+    $('pushed').textContent = `Push ${same.indexOf(newest) + 1} of ${same.length}${newest.commits ? `, ${plural(newest.commits, 'commit')}` : ''}, ${stamp(newest.t)}`;
+    $('pushlink').textContent = newest.link === newest.home ? newest.label : 'View what was pushed'; if (newest.link) $('pushlink').href = newest.link; else $('pushlink').removeAttribute('href');
+  }
   $('pick').hidden = !picked;
   if (picked) {
     $('pickname').textContent = picked.path;
@@ -351,7 +376,7 @@ $('speed').onchange = e => { setSpeed(+e.target.value); live = false; panel(); }
 $('play').onclick = () => play(!playing);
 $('start').onclick = () => { playing = false; seek(0); };
 // Steps stop at changes and at prompts that led somewhere, not at every file read.
-const stop = e => !e.k || (e.k === 'prompt' && e.n !== 0);
+const stop = e => !e.k || e.k === 'push' || (e.k === 'prompt' && e.n !== 0);
 $('prev').onclick = () => { let i = done - 2; while (i >= 0 && !stop(evs[i])) i--; i >= 0 ? jumpTo(i) : (playing = false, seek(0)); };
 $('next').onclick = () => { let i = done; while (i < evs.length && !stop(evs[i])) i++; jumpTo(i); };
 $('side').onclick = () => { const off = document.body.classList.toggle('noprompts'); $('side').setAttribute('aria-pressed', !off); };
@@ -375,7 +400,7 @@ line.onpointerdown = e => { line.setPointerCapture(e.pointerId); playing = false
 line.onpointermove = e => {
   over = e.offsetX; stir(100);
   if (line.hasPointerCapture(e.pointerId)) seek(e.offsetX / line.clientWidth * total);
-  const n = evs[Math.max(0, upto(e.offsetX / line.clientWidth * total) - 1)]; line.title = n ? `${n.msg ?? (n.k === 'prompt' ? 'Prompt: ' + n.text.slice(0, 200) : (n.k === 'read' ? 'Read ' : 'Edited ') + n.p)}\n${stamp(n.t)}` : '';
+  const n = evs[Math.max(0, upto(e.offsetX / line.clientWidth * total) - 1)]; line.title = n ? `${n.msg ?? (n.k === 'push' ? `Pushed to ${n.label}` : n.k === 'prompt' ? 'Prompt: ' + n.text.slice(0, 200) : (n.k === 'read' ? 'Read ' : 'Edited ') + n.p)}\n${stamp(n.t)}` : '';
 };
 line.onpointerleave = () => { over = null; stir(100); };
 
