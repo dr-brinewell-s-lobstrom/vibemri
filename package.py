@@ -1,4 +1,4 @@
-"""Builds CodeMRI.zip for sharing:  python package.py
+"""Builds CodeMRI.zip for sharing, and README.md from CODEMRI.md:  python package.py
 
 Only the files listed here go in. recordings/, videos/, sample/ and the working
 notes never do. It refuses to write the zip if anything personal turns up.
@@ -10,7 +10,7 @@ import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = ["codemri.sh", "serve.py", "gitcore.py", "sessions.py", "redact.py", "record.py", "winfront.py", "make_sample.py",
+FILES = ["LICENSE", "codemri.sh", "serve.py", "gitcore.py", "sessions.py", "redact.py", "record.py", "winfront.py", "make_sample.py",
          "web/index.html", "web/app.js", "web/map.js", "web/style.css", "web/logo.jpg", "web/mark.png",
          "test/check_replay.py", "test/check_secrets.py", "test/check_share.py", "test/hook_time.py", "test/list_events.py",
          "test/scan_history.py", "test/shot.mjs"]
@@ -50,6 +50,7 @@ def readme():
     s = re.sub(r"\n\(Working names before this:.*?\)\n", "", s)
     s = s.replace("](logo.png)", "](web/logo.jpg)").replace("## Use\n\n", START)
     s = s.replace("/c/tos/codemri/codemri.sh", "./codemri.sh").replace("/c/tos/D", "path/to/project")
+    s += "\n\n## License\n\n[MIT](LICENSE)\n"
     return re.sub(r"\n{3,}", "\n\n", s).rstrip() + "\n"
 
 
@@ -57,6 +58,8 @@ def main():
     bad = personal()
     items = {f: open(os.path.join(HERE, f), "rb").read() for f in FILES}
     items["README.md"] = readme().encode()
+    with open(os.path.join(HERE, "README.md"), "wb") as f:      # the same page greets visitors on GitHub
+        f.write(items["README.md"])
     for name, data in items.items():
         if name.endswith((".jpg", ".png")):
             continue
