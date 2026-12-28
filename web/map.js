@@ -7,6 +7,7 @@ const GAP = 8, DPAD = 10, DHEAD = 18;         // between boxes, inside a directo
 const INK = '#9c9c9c', ADD = '#00a888', CUT = '#e76624';
 const WEAR = ['#26222f', '#3a3158', '#544692', '#7463c4', '#9887ef', '#c5bbfa'];
 
+export const PAPER = '#d9d2c0', isDoc = path => /\.(md|mdx|rst)$/i.test(path);
 export const lineCount = s => s.length / 2;
 const ladder = (v, min, step) => { let q = min; while (q < v) q = Math.ceil(q * step); return q; };
 
@@ -19,6 +20,8 @@ export class World {
   // ---- state
 
   step(ev, index, back) {
+    if (ev.k) { if (!back && ev.p) ev.f = this.files.get(ev.p); return; }     // a prompt, read or edit in progress changes nothing yet
+    if (!ev.ch.length) return;
     const lifted = new Map();
     for (const c of ev.ch) {                   // take all sources out first: renames can chain
       if (c.op === (back ? 'D' : 'A')) continue;
@@ -159,8 +162,9 @@ export class World {
     for (const f of this.files.values()) {
       const v = f.vis; if (!v || !on(v)) continue;
       const glow = look.glow.get(f);
-      g.fillStyle = look.wear ? WEAR[Math.min(5, Math.floor(Math.log1p(f.hist.length) / max * 5.99))] : '#262626';
+      g.fillStyle = look.wear ? WEAR[Math.min(5, Math.floor(Math.log1p(f.hist.length) / max * 5.99))] : isDoc(f.path) ? '#3a362b' : '#262626';
       g.fillRect(v.x, v.y, v.w, v.h);
+      if (isDoc(f.path)) { g.strokeStyle = PAPER; g.lineWidth = px; g.globalAlpha = .55; g.strokeRect(v.x, v.y, v.w, v.h); g.globalAlpha = 1; }
       const sx = v.w / f.bw, sy = v.h / f.bh, settled = Math.abs(sx - 1) + Math.abs(sy - 1) < .01;
       if (z * v.w > 14 && !f.bin) {
         g.globalAlpha = look.wear ? .35 : .75;
@@ -169,9 +173,9 @@ export class World {
         g.globalAlpha = 1;
       }
       if (glow) {
-        g.globalAlpha = glow.v * .16; g.fillStyle = glow.color; g.fillRect(v.x, v.y, v.w, v.h);
-        if (settled && glow.c.ver === f.ver) this.marks(g, f, glow);
-        g.globalAlpha = Math.min(1, glow.v * 1.3); g.strokeStyle = glow.color; g.lineWidth = 2.5 * px;
+        g.globalAlpha = glow.v * (glow.c ? .16 : .1); g.fillStyle = glow.color; g.fillRect(v.x, v.y, v.w, v.h);
+        if (settled && glow.c?.ver === f.ver) this.marks(g, f, glow);
+        g.globalAlpha = glow.faint ? glow.v * .6 : Math.min(1, glow.v * 1.3); g.strokeStyle = glow.color; g.lineWidth = (glow.faint ? 1 : 2.5) * px;
         g.strokeRect(v.x - px, v.y - px, v.w + 2 * px, v.h + 2 * px); g.globalAlpha = 1;
       }
       if (f === look.picked || f === look.hovered) {
