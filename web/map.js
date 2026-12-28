@@ -177,7 +177,9 @@ export class World {
       }
       if (glow) {
         g.globalAlpha = glow.v * (glow.c ? .16 : .1); g.fillStyle = glow.color; g.fillRect(v.x, v.y, v.w, v.h);
-        if (settled && glow.c?.ver === f.ver) this.marks(g, f, glow);
+        if (glow.c?.ver === f.ver && v.w > 1) {
+          g.save(); g.translate(v.x, v.y); g.scale(sx, sy); this.marks(g, f, glow); g.restore();
+        }
         g.globalAlpha = glow.faint ? glow.v * .6 : Math.min(1, glow.v * 1.3); g.strokeStyle = glow.color; g.lineWidth = (glow.faint ? 1 : 2.5) * px;
         g.strokeRect(v.x - px, v.y - px, v.w + 2 * px, v.h + 2 * px); g.globalAlpha = 1;
       }
@@ -195,7 +197,7 @@ export class World {
   }
 
   marks(g, f, glow) {                           // the very lines this change touched
-    const x = f.vis.x + PAD, y = f.vis.y + PAD;
+    const x = PAD, y = PAD;                     // drawn in the box's own frame, so it shows even while the box is moving
     for (const [at, gone, came] of glow.c.h) {
       if (came) { g.globalAlpha = glow.v * .85; g.fillStyle = ADD; this.lines(g, f, at, Math.min(at + lineCount(came), lineCount(f.text)), x, y, true); }
       if (gone) {                               // removed lines have no place any more: a bar at the seam, longer for bigger cuts

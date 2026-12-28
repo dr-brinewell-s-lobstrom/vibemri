@@ -118,20 +118,34 @@ const jumpTo = i => { if (evs[i]) { playing = false; seek(evs[i].a + .001); } };
 
 // ---- frames
 
+// However fast it plays, no two steps share a frame: each prompt, edit, change and push is on
+// screen for at least one frame of a 30 fps video. File reads in between may arrive together.
+const HOLD = 33;
+let held = 0;
+const nextStep = i => { while (i < evs.length && evs[i].k === 'read') i++; return evs[i]?.a ?? Infinity; };
+function advance(now, t) {
+  let i = done; while (i < evs.length && evs[i].k === 'read') i++;
+  if ((evs[i]?.a ?? Infinity) <= t) {
+    if (now < held) t = evs[i].a - 1e-4;
+    else { t = Math.min(t, nextStep(i + 1) - 1e-4); held = now + HOLD; }
+  }
+  moveTo(Math.max(T, t));
+}
+
 let last = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (playing && T < total) {
     const rate = live ? Math.max(1, (total - T) / 3) : speed, before = done;
-    moveTo(T + dt * rate);
+    advance(now, T + dt * rate);
     if (done !== before && (evs[done - 1]?.lc !== shownChange || evs[done - 1]?.k === 'push' || turnAt() !== shownTurn)) panel();
     if (T >= total && !live) { playing = false; panel(); }
   }
   if (now > wake) return;
-  const k = calm ? 1 : 1 - Math.exp(-dt * (speed > 8 && !live ? 14 : 7));
+  const k = calm ? 1 : Math.max(playing && !live && speed > 8 ? .5 : 0, 1 - Math.exp(-dt * 7));     // fast playback must show a change at once
   if (world.settle(k)) stir(200);
-  if (cam.auto) fit(k);
+  if (cam.auto) fit(Math.min(k, 1 - Math.exp(-dt * 9)));
   paint(now, k);
 }
 
