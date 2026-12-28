@@ -26,7 +26,7 @@ async function load(path, rec = '', want = null) {
   try {
     const info = await api('/api/project?path=' + encodeURIComponent(path));
     if (me !== gen) return;
-    $('name').textContent = info.name; document.title = info.name + ' – Cartography'; $('recwrap').hidden = false;
+    $('name').textContent = info.name; document.title = info.name + ' – CodeMRI'; $('recwrap').hidden = false;
     // Vendored projects can bring tens of thousands of commits of other people's work: those start unticked.
     want ??= info.repos.filter(r => !r.rel || r.changes <= 2000).map(r => r.rel);
     repos(info, want);
@@ -48,7 +48,7 @@ async function load(path, rec = '', want = null) {
       for (const r of rows) if (r) take(JSON.parse(r), path, rec, want);
       if (!ready) $('status').textContent = `Reading history: ${evs.length.toLocaleString()} changes`;
     }
-    if (me === gen) $('status').textContent = 'Connection to the Cartography server lost. Reload to reconnect.';
+    if (me === gen) $('status').textContent = 'Connection to the CodeMRI server lost. Reload to reconnect.';
   } catch (e) { if (e.name !== 'AbortError' && me === gen) $('status').textContent = e.message; }
 }
 
@@ -346,4 +346,4 @@ $('go').onsubmit = e => { e.preventDefault(); browse($('path').value); };
 const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); if (p) load(p); else $('open').click(); };
 addEventListener('hashchange', fromHash);
 reset(); legend(); requestAnimationFrame(frame); fromHash();
-window.cartography = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, seek, jumpTo };   // for test/
+window.codemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, seek, jumpTo };   // for test/

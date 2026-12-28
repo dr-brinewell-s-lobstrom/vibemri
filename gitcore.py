@@ -14,9 +14,9 @@ import subprocess
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STORE = os.environ.get("CARTOGRAPHY_STORE") or os.path.join(HERE, "recordings")
+STORE = os.environ.get("CODEMRI_STORE") or os.path.join(HERE, "recordings")
 IDLE_S = 4 * 3600               # a recording idle this long is closed; the next edit starts another
-LIVE_MAIL = "live@cartography.invalid"
+LIVE_MAIL = "live@codemri.invalid"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 

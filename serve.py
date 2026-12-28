@@ -1,4 +1,4 @@
-"""Cartography's local web server. Listens on 127.0.0.1 only; reads, never writes.
+"""CodeMRI's local web server. Listens on 127.0.0.1 only; reads, never writes.
 
     serve.py [project] [--port 1705] [--no-open]
 
@@ -211,7 +211,7 @@ def main():
         srv = Server(("127.0.0.1", a.port), Handler)
     except OSError as e:
         sys.exit(f"Port {a.port} is not available ({e.strerror}). Already running? Open {url} or pass --port.")
-    print(f"Cartography on-line: {url}\nCtrl-C to stop.", flush=True)
+    print(f"CodeMRI on-line: {url}\nCtrl-C to stop.", flush=True)
     if not a.no_open:
         webbrowser.open(url)
     try:
