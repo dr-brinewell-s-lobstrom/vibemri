@@ -1,0 +1,12 @@
+# Private: prompts and file contents from other projects, and the original conversation
+recordings/
+BRIEF.md
+# Other people's work
+videos/
+# Made by scripts
+sample/
+test/out/
+CodeMRI.zip
+__pycache__/
+# Claude Code's local settings
+.claude/

@@ -33,7 +33,7 @@ With bash, `codemri.sh` does the same and more:
 
 def readme():
     with open(os.path.join(HERE, "CODEMRI.md"), encoding="utf-8") as f:
-        s = f.read().split("\n---\n\n# The original brief")[0]
+        s = f.read()
     s = re.sub(r"\n\(Working names before this:.*?\)\n", "", s)
     s = s.replace("](logo.png)", "](web/logo.jpg)").replace("## Use\n\n", START)
     s = s.replace("/c/tos/codemri/codemri.sh", "./codemri.sh").replace("/c/tos/D", "path/to/project")
