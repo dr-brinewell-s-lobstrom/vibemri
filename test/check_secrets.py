@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tempfile, shutil
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from redact import scrub, secret_file  # noqa: E402
+from redact import blanker, scrub, secret_file  # noqa: E402
 KEY = "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH " + "PRIVATE KEY-----"
 FAKES = {KEY: "b3BlbnNz", "root@203.0.114.9": "203.0.114.9", "ssh me@box.example.com": "me@box", "password: hunter2x": "hunter2x", "the password is swordfish": "swordfish",
          "MYSQL_PASSWORD=Zq81kdl": "Zq81kdl", "sk-ant-" + "api03-abcdefghijklmnop123": "abcdefghijkl", "https://bob:tiger99@host/x": "tiger99", "Bearer abcdef1234567890": "abcdef123456",
@@ -14,6 +14,9 @@ for text in ("read docs/PLAN.md at 192.168.1.20", "commit 0123456789abcdef012345
 assert all(map(secret_file, ("a/.env", "C:/x/.ssh/config", "k/server.pem", "id_ed25519", "db_password.txt"))) and not any(map(secret_file, ("a/keyboard.gd", "tokens.py", "secret_door.gd")))
 tmp = tempfile.mkdtemp(prefix="vibemri-")
 try:
+    with open(os.path.join(tmp, "words.txt"), "w") as f:
+        f.write("Ann\nAnn Example\n\n")
+    assert blanker(os.path.join(tmp, "words.txt"))("ann@PC, ANN  example") == "[removed]@PC, [removed]" and blanker(os.path.join(tmp, "none"))("Ann") == "Ann"
     top, store = os.path.join(tmp, "p"), os.path.join(tmp, "s")
     env = dict(os.environ, VIBEMRI_STORE=store)
     for a in (["init", "-q", top], ["-C", top, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "start"]):

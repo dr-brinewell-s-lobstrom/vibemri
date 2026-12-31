@@ -2,8 +2,10 @@
 recordings/
 renders/
 *.mp4
+!examples/*.mp4
 BRIEF.md
 personal-words.txt
+blank-words.txt
 # Other people's work
 videos/
 # Made by scripts

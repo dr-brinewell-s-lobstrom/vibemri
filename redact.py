@@ -3,6 +3,7 @@
 Keys, tokens and passwords are removed always, before anything is stored: a map has no
 use for them. Addresses of machines are kept for private use and removed for sharing."""
 import math
+import os
 import re
 
 HOLE = "[removed]"
@@ -47,6 +48,19 @@ def scrub(text, found=None, places=True):
             continue
         text = rule.sub(cut(name), text)
     return LONG.sub(lambda m: cut("random-looking string")(m) if _random(m[0]) else m[0], text or "")
+
+
+def blanker(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "blank-words.txt")):
+    """A function that blanks the words listed in blank-words.txt, one per line, in any case: your own name, say."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            words = sorted({w.strip() for w in f if w.strip()}, key=len, reverse=True)
+    except FileNotFoundError:
+        words = []
+    if not words:
+        return lambda text: text
+    rule = re.compile("|".join(r"\s+".join(map(re.escape, w.split())) for w in words), re.I)
+    return lambda text: rule.sub(HOLE, text)
 
 
 def carries_secret(data):

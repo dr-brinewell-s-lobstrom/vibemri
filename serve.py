@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 from gitcore import HERE, GitError, discover, events, git
-from redact import scrub
+from redact import blanker, scrub
 from sessions import Context
 
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -387,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        fit = Share(sources) if share else lambda ev: ev
+        fit, blank = Share(sources) if share else lambda ev: ev, blanker()
         try:
             for ev in follow(folder, sources):
                 if ev is None:
@@ -398,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
                     ev = fit(ev)
                     if ev.get("msg"):
                         ev["msg"] = scrub(ev["msg"], places=False)
+                    ev = dict(ev, **{k: blank(ev[k]) for k in ("text", "msg", "who", "by") if ev.get(k)})
                     self.wfile.write(json.dumps(ev, separators=(",", ":"), ensure_ascii=False).encode() + b"\n")
         except ConnectionError:
             pass

@@ -89,6 +89,8 @@ Boxes grow with line count up to 500 lines, then with its square root, so vendor
 
 **Secrets.** `redact.py` takes keys, tokens and passwords out before a prompt is stored, in both modes. Files that look like keys by name, or hold a private key or known token, are never recorded. This is pattern matching: a password written as an ordinary word gets through to Private.
 
+**Your own words.** Put a name or anything else you want kept off the screen in `blank-words.txt`, one per line, next to `serve.py`; git ignores the file. Prompts, messages and names then show `[removed]` in its place, in both modes and in rendered videos. Reload the page after changing it. File and folder names are not touched.
+
 **Privacy.** `recordings/` holds prompts and file contents. Keep it off the internet. The server listens on 127.0.0.1 only and refuses requests from other web pages. Nothing here sends anything anywhere.
 
 If recording seems to stop, look in `recordings/errors.log`: the hook never interrupts Claude, so it reports there. Hooks load when a session starts; sessions already open are not recorded.
