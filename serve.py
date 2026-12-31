@@ -205,7 +205,7 @@ class Film:
         safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{name}-{tag}").strip("-.")[:80] or "video"
         self.id, self.key, self.got, self.done = time.strftime("%Y%m%d-%H%M%S"), key, -1, None
         self.file, self.last, self.frames = f"{safe}-{self.id}.mp4", time.time(), threading.Lock()
-        self.final, self.part = os.path.join(folder, self.file), os.path.join(folder, f"{self.id}.unfinished.mp4")
+        self.final, self.part = os.path.join(folder, self.file), os.path.join(folder, f"{self.id}-{os.getpid()}.unfinished.mp4")       # two servers may start one in the same second
         self.log = open(self.part + ".log", "w+b")
         self.ff = subprocess.Popen(
             [shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "60", "-i", "-",
