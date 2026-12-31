@@ -28,7 +28,7 @@ Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down
 
 Playback never skips. At any speed each prompt, edit, change and push has the screen for at least one frame at 60 fps (about 17 ms), so a 60 fps recording has a frame of every one; dense stretches at high speeds therefore run slower than the speed you chose. **max** is the fastest speed possible without skipping, calculated for each project: every step gets that one frame and no more, which is up to 60 steps a second. Only file reads can share a frame, and all of them are drawn.
 
-**Render MP4** (lower right) makes a 1080p video of the whole history, start to finish, at the speed you choose and 60 frames per second. It shows the length and waits for a go-ahead. It draws every frame itself instead of filming the screen, so nothing is skipped however slow the machine is. It follows the current view: Private or Share, Activity or Total, and the ticked repositories. Videos go to `renders/`. It needs [ffmpeg](https://ffmpeg.org) on the PATH; nothing else does.
+**Render MP4** (lower right) makes a 1080p video of the whole history, start to finish, at the speed you choose and 60 frames per second. It tells you the length and waits for a go-ahead. Each video opens with the logo for two seconds. It draws every frame itself instead of filming the screen, so nothing is skipped however slow the machine is. It follows the current view: Private or Share, Activity or Total, and the ticked repositories. Videos go to `renders/`. It needs [ffmpeg](https://ffmpeg.org) on the PATH; nothing else does.
 
 ## Reading the map
 

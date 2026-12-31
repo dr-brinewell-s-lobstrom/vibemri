@@ -5,6 +5,7 @@ const W = 1920, H = 1080, TOP = 64, FOOT = 116, LEFT = 370, RIGHT = 390, MW = W 
 const INK = '#efefef', DIM = '#9c9c9c', RULE = '#303030', FACE = 'px system-ui, -apple-system, "Segoe UI", sans-serif';
 const $ = id => document.getElementById(id);
 export const FPS = 60;                                       // serve.py encodes at the same rate
+const INTRO = FPS * 2, FADE = FPS / 2;                       // the logo comes first: its frames in all, and the last of them, which fade it out
 
 // Where the playhead stands in every frame. Each prompt, edit, change and push gets a frame of its own.
 // At infinite speed ('max') that is all they get.
@@ -121,6 +122,16 @@ function pages(rig) {
   };
 }
 
+// The logo on a full page, laid over the first frames.
+async function title() {
+  const page = new OffscreenCanvas(W, H), c = page.getContext('2d', { alpha: false }), logo = document.querySelector('#splash img');
+  c.fillStyle = '#0b0b0b'; c.fillRect(0, 0, W, H);
+  try { await logo.decode(); } catch { return null; }        // no logo, no reason to lose the video
+  const k = Math.min(W / logo.naturalWidth, H / logo.naturalHeight), w = logo.naturalWidth * k, h = logo.naturalHeight * k;
+  c.imageSmoothingQuality = 'high'; c.drawImage(logo, (W - w) / 2, (H - h) / 2, w, h);
+  return page;
+}
+
 // ---- the dialog and the run
 
 // A request that gets no answer is sent again, for about 8 seconds: one lost connection must not cost the video.
@@ -134,13 +145,14 @@ const post = async (path, body) => { const r = await send(path, body), j = await
 
 async function run(rig, frames, tell, stopped) {
   const { id } = await post('start', JSON.stringify({ name: rig.name, tag: `${rig.speedName.replace('×', 'x')}${rig.share ? '-share' : ''}`, key: crypto.randomUUID() }));
-  const layer = new OffscreenCanvas(MW, MH), draw = pages(rig); let blobs = [], part = 0, sending = Promise.resolve();
+  const layer = new OffscreenCanvas(MW, MH), draw = pages(rig), logo = await title(); let blobs = [], part = 0, sending = Promise.resolve();
   try {
     rig.begin(layer.getContext('2d'), MW, MH);
     for (let n = 0; n < frames.length; n++) {
       if (stopped()) throw new Error('Cancelled.');
       rig.move(frames[n]);
       const page = draw(layer, rig.done, rig.turn(), y => rig.paint(1 / FPS, y));
+      if (logo && n < INTRO) { const c = page.getContext('2d'); c.globalAlpha = Math.min(1, (INTRO - n) / FADE); c.drawImage(logo, 0, 0); c.globalAlpha = 1; }
       blobs.push(page.convertToBlob({ type: 'image/jpeg', quality: .95 }));
       if (blobs.length === 12 || n === frames.length - 1) {
         const body = new Blob(await Promise.all(blobs)); blobs = [];
@@ -157,7 +169,7 @@ export function setup(rig) {
   const box = $('film'), go = $('filmgo'), bar = $('filmbar'), say = t => { $('filmsay').textContent = t; };
   let frames = null, busy = false, stop = false;
   const measure = () => {
-    frames = plan(rig.evs, rig.total, rig.speed);
+    frames = [...Array(INTRO).fill(0), ...plan(rig.evs, rig.total, rig.speed)];      // the playhead waits at the start behind the logo
     $('filmlen').textContent = clock(frames.length / FPS);
     $('filmwhat').textContent = `${rig.name} from start to finish at ${rig.speedName} speed, 1920×1080, ${FPS} frames per second. ${frames.length.toLocaleString()} frames; every change gets at least one.`;
     go.textContent = `Render ${clock(frames.length / FPS)} video`;
