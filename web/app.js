@@ -4,7 +4,7 @@ import { FPS, setup as setupFilm } from './film.js';
 
 const $ = id => document.getElementById(id);
 const HUES = ['#338ced', '#e24d8b', '#d28e05', '#9887ef', '#0aac23'];   // one each, in order of appearance, then grey; never the added/removed colours
-const SPEEDS = [.25, .5, 1, 2, 4, 8, 16, 32, 64, Infinity];   // Infinity is 'max'
+const SPEEDS = [.25, .5, 1, 2, 4, 8, 16, 32, Infinity];   // Infinity is 'max'
 const PLAIN = new Set(['Before recording', 'Outside Claude']);
 const REACH = .35;                              // share of an event spent getting there before the change lands
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -55,7 +55,7 @@ async function load(path, want = null) {
     audience();
     // When sharing, so do repositories never pushed, if there is a published one to show instead.
     const some = share && info.repos.some(r => r.published);
-    want ??= info.repos.filter(r => (!r.rel || r.changes <= 2000) && (!some || r.published)).map(r => r.rel);
+    want ??= info.repos.filter(r => (!r.rel || (r.changes <= 2000 && !r.sample)) && (!some || r.published)).map(r => r.rel);
     repos(info, want);
     if (!want.length) { $('wait').textContent = 'Tick at least one repository.'; return; }
     const q = new URLSearchParams({ path, repos: want.join('|'), mode: share ? 'share' : 'private' });
@@ -96,7 +96,7 @@ function take(m, path, want) {
       if (relive) { relive = false; goLive(); }
       else if (resume !== null) { let i = evs.length - 1; while (i > 0 && evs[i].c > resume) i--; resume = null; jumpTo(i); }
       else if (m.live) goLive();
-      else if (evs.length) { setSpeed(Math.min(64, SPEEDS.find(s => total / s <= 180))); play(true); }
+      else if (evs.length) { setSpeed(SPEEDS.find(s => total / s <= 180)); play(true); }
       else { $('status').textContent = 'No commits yet. Changes appear here as they are recorded.'; live = true; }
     }
     return stir();

@@ -25,7 +25,7 @@ With bash, `vibemri.sh` does the same and more:
 ./vibemri.sh sample               # rebuild the fictional sample, sample/runabout
 ```
 
-A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest).
+A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest), and so does the fictional sample.
 
 Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; double-click it (or *Show in folder*) to open its folder with the file selected. The file itself is never opened, and this is off in Share; click a prompt to go to it.
 

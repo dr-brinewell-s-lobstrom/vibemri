@@ -343,7 +343,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json(200, browse(q.get("dir", "")))
             elif url.path == "/api/project":
                 path = q.get("path", "")
-                repos = [{"rel": rel, "name": pr.name, "changes": count(pr), "published": bool(pr.pushes())}
+                repos = [{"rel": rel, "name": pr.name, "changes": count(pr), "published": bool(pr.pushes()),
+                          "sample": os.path.exists(os.path.join(pr.git_dir, "vibemri-sample"))}
                          for rel, pr in discover(path)]
                 self.json(200, {"path": path, "name": os.path.basename(path.rstrip("/\\")) or path, "repos": repos, "locked": LOCKED})
             elif url.path == "/api/render":
