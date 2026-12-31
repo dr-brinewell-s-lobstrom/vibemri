@@ -8,7 +8,7 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 
 [![VibeMRI scanning itself: a prompt on the left, with curves running to the files it changed](examples/vibemri-16x.jpg)](examples/vibemri-16x.mp4)
 
-VibeMRI scanning its own history, with the real prompts that built it. Click the picture to watch: 12 seconds at 16x speed, made with the *Render MP4* button in Private, *Activity* view. Every step has a frame of its own, so pause it and step through to read along. Most of the early commits were reconstructed afterwards from the session that built it.
+VibeMRI scanning its own history, with the real prompts that built it. Click the picture to watch: 15 seconds at 16x speed, made with the *Render MP4* button in Private, *Activity* view. Every step has a frame of its own, so pause it and step through to read along. Most of the early commits were reconstructed afterwards from the session that built it.
 
 ## Getting started
 
