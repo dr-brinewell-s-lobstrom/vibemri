@@ -49,7 +49,7 @@ def readme():
         s = f.read()
     s = re.sub(r"\n\(Working names before this:.*?\)\n", "", s)
     s = s.replace("](logo.png)", "](web/logo.jpg)").replace("## Use\n\n", START)
-    s = s.replace("/c/tos/codemri/vibemri.sh", "./vibemri.sh").replace("/c/tos/D", "path/to/project")
+    s = s.replace("/c/tos/vibemri/vibemri.sh", "./vibemri.sh").replace("/c/tos/D", "path/to/project")
     s += "\n\n## License\n\n[MIT](LICENSE)\n"
     return re.sub(r"\n{3,}", "\n\n", s).rstrip() + "\n"
 

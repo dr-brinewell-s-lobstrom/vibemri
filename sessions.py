@@ -36,6 +36,22 @@ def native(path, cwd):
     return os.path.normpath(os.path.join(cwd, path)).replace("\\", "/")
 
 
+def moves():
+    """Project folders that were moved, from recordings/moved.json: {"C:/old/place": "C:/new/place"}. Sessions keep the old path for good."""
+    try:
+        with open(os.path.join(STORE, "moved.json"), encoding="utf-8") as f:
+            return list(json.load(f).items())
+    except FileNotFoundError:
+        return []
+
+
+def rebase(path, old, new):
+    """`path` with the folder `old` at its start replaced by `new`; None if it is not in there."""
+    p = path.replace("\\", "/")
+    low, old = os.path.normcase(p).replace("\\", "/"), os.path.normcase(old).replace("\\", "/")
+    return new + p[len(old):] if low == old or low.startswith(old + "/") else None
+
+
 def shell_reads(cmd, cwd):
     """Files a shell command plainly just looks at: `cat a.md`, `sed -n 1,9p b.py`. A guess, kept cautious."""
     out = []
@@ -122,11 +138,13 @@ def slug(path):
 
 def sessions(folder):
     """Digests of every session started in, under or above `folder`."""
-    here, up = slug(folder), set()
-    d = os.path.abspath(folder)
-    while os.path.dirname(d) != d:
-        d = os.path.dirname(d)
-        up.add(slug(d))
+    d, up = os.path.abspath(folder), set()
+    places = [d] + [was for was in (rebase(d, new, old) for old, new in moves()) if was]        # where it is, and where it used to be
+    here = [slug(p) for p in places]
+    for d in places:
+        while os.path.dirname(d) != d:
+            d = os.path.dirname(d)
+            up.add(slug(d))
     keep = os.path.join(STORE, "sessions")
     os.makedirs(keep, exist_ok=True)
     jobs = {}
@@ -141,7 +159,7 @@ def sessions(folder):
 
     def wanted(project):
         p = project.lower()
-        return p in up or p == here or p.startswith(here + "-")
+        return p in up or any(p == h or p.startswith(h + "-") for h in here)
     live = set()
     for project in os.listdir(PROJECTS) if os.path.isdir(PROJECTS) else []:
         if not wanted(project):
@@ -179,6 +197,7 @@ class Context:
     def __init__(self, folder, sources):
         self.folder = os.path.normcase(os.path.abspath(folder)).replace("\\", "/")
         self.places = sorted(((os.path.normcase(s.pr.top).replace("\\", "/") + "/", s.prefix) for s in sources), key=lambda p: -len(p[0]))
+        self.moves = moves()
         self.turns, self.pos, self.held = {}, 0, {}         # turns: sid -> [[t, id, cwd, text, key]] in time order
         acts, windows = [], []
         journal = self.journal()
@@ -219,12 +238,15 @@ class Context:
             self.events += [e for e in (self.prompt(t) for t in turns) if e]
         self.events.sort(key=lambda e: e["c"])
 
+    def now(self, path):
+        return next((p for p in (rebase(path, *m) for m in self.moves) if p), path)
+
     def turn(self, sid, t, cwd, text):
         key = (sid, re.sub(r"\s+", "", text)[:80])
         have = self.turns.setdefault(sid, [])
         if any(h[4] == key and abs(h[0] - t) < 300 for h in have):
             return None
-        row = [t, f"{sid[:8]}-{int(t * 1000)}", cwd, text, key]
+        row = [t, f"{sid[:8]}-{int(t * 1000)}", self.now(cwd), text, key]
         have.append(row)
         have.sort(key=lambda r: r[0])
         return row
@@ -237,6 +259,7 @@ class Context:
         return best
 
     def place(self, path):
+        path = self.now(path)
         low = os.path.normcase(path).replace("\\", "/")
         for top, prefix in self.places:
             if low.startswith(top):

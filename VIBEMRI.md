@@ -9,11 +9,11 @@ Replays a project's history as a scan of its code. Every file is a small box of 
 ## Use
 
 ```bash
-/c/tos/codemri/vibemri.sh                      # viewer on http://127.0.0.1:2001/, folder picker
-/c/tos/codemri/vibemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --share
-/c/tos/codemri/vibemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
-/c/tos/codemri/vibemri.sh unwire /c/tos/D
-/c/tos/codemri/vibemri.sh sample               # rebuild the fictional sample, sample/runabout
+/c/tos/vibemri/vibemri.sh                      # viewer on http://127.0.0.1:2001/, folder picker
+/c/tos/vibemri/vibemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --share
+/c/tos/vibemri/vibemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
+/c/tos/vibemri/vibemri.sh unwire /c/tos/D
+/c/tos/vibemri/vibemri.sh sample               # rebuild the fictional sample, sample/runabout
 ```
 
 A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest).
