@@ -4,6 +4,12 @@
 
 Replays a project's history as a scan of its code. Every file is a small box of its real lines, placed inside its folder. Prompts go in on the left, the documents they bring in light up, and the code that changed afterwards lights up next. It covers the project from its first commit, and shows Claude Code's work live once a folder is wired.
 
+## Example video
+
+[![VibeMRI scanning itself: a prompt on the left, with curves running to the files it changed](examples/vibemri-16x.jpg)](examples/vibemri-16x.mp4)
+
+VibeMRI scanning its own history, with the real prompts that built it. Click the picture to watch: 12 seconds at 16x speed, made with the *Render MP4* button in Private, *Activity* view. Every step has a frame of its own, so pause it and step through to read along. Most of the early commits were reconstructed afterwards from the session that built it.
+
 ## Getting started
 
 You need [Git](https://git-scm.com) and [Python](https://www.python.org) 3.9 or later. There is nothing to install.
