@@ -1,23 +1,23 @@
 // Playback: the event stream, the playhead, the cursors and the controls.
 import { World, churn, lineCount, isDoc, PAPER, WEAR } from './map.js';
-import { setup as setupFilm } from './film.js';
+import { FPS, setup as setupFilm } from './film.js';
 
 const $ = id => document.getElementById(id);
 const HUES = ['#338ced', '#e24d8b', '#d28e05', '#9887ef', '#0aac23'];   // one each, in order of appearance, then grey; never the added/removed colours
-const SPEEDS = [.25, .5, 1, 2, 4, 8, 16, 32, 64];
+const SPEEDS = [.25, .5, 1, 2, 4, 8, 16, 32, 64, Infinity];   // Infinity is 'max'
 const PLAIN = new Set(['Before recording', 'Outside Claude']);
 const REACH = .35;                              // share of an event spent getting there before the change lands
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let share = localStorage.codemri === 'share', resume = null, relive = false;
-let totals, pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
+let share = localStorage.vibemri === 'share', resume = null, relive = false;
+let totals, pushes, turns, cards, shownTurn, shownChange, world, evs, agents, T, total, done, playing, speed = 1, widest = 0, lastStep = 0, live, ready, wear = false, picked, hovered, project, source, wake = 0, gen = 0;
 const cam = { x: 0, y: 0, z: 1, auto: true }, view = { w: 1, h: 1, dpr: 1 };
 const map = $('map'), line = $('line'), lg = line.getContext('2d');
 let g = map.getContext('2d'), film = null;      // while a video renders, g is its canvas and the page holds still
 
 function reset() {
   totals = new Map(); pushes = []; turns = new Map(); cards = []; shownTurn = shownChange = null; $('prompts').replaceChildren();
-  world = new World(); evs = []; agents = new Map(); T = 0; total = 0; done = 0; playing = false; live = false; ready = false;
+  world = new World(); evs = []; agents = new Map(); T = 0; total = 0; widest = lastStep = 0; done = 0; playing = false; live = false; ready = false;
   picked = hovered = null; cam.auto = true; stir(); panel();
 }
 const stir = (ms = 1500) => { wake = Math.max(wake, performance.now() + ms); };
@@ -49,7 +49,7 @@ async function load(path, want = null) {
   try {
     const info = await api('/api/project?path=' + encodeURIComponent(path));
     if (me !== gen) return;
-    $('name').textContent = info.name; document.title = info.name + ' – CodeMRI';
+    $('name').textContent = info.name; document.title = info.name + ' – VibeMRI';
     // Vendored projects can bring tens of thousands of commits of other people's work: those start unticked.
     if (info.locked) { share = true; $('modeP').disabled = true; }
     audience();
@@ -96,7 +96,7 @@ function take(m, path, want) {
       if (relive) { relive = false; goLive(); }
       else if (resume !== null) { let i = evs.length - 1; while (i > 0 && evs[i].c > resume) i--; resume = null; jumpTo(i); }
       else if (m.live) goLive();
-      else if (evs.length) { setSpeed(SPEEDS.find(s => total / s <= 180) ?? 64); play(true); }
+      else if (evs.length) { setSpeed(Math.min(64, SPEEDS.find(s => total / s <= 180))); play(true); }
       else { $('status').textContent = 'No commits yet. Changes appear here as they are recorded.'; live = true; }
     }
     return stir();
@@ -108,6 +108,7 @@ function take(m, path, want) {
   m.i = evs.length; m.nc = (p?.nc ?? 0) + (m.k ? 0 : 1); m.lc = m.k ? p?.lc ?? -1 : m.i;     // changes so far, and the latest one
   if (p?.live && m.live && p.who !== m.who && m.t - p.t <= 3) m.s = p.s + .2;
   m.a = Math.max(m.s + m.d * REACH, p ? p.a + .01 : 0); total = Math.max(total, m.s + m.d); evs.push(m);
+  if (m.k !== 'read') { widest = Math.max(widest, m.a - lastStep); lastStep = m.a; }
   if (m.k === 'prompt') card(m);
   if (m.k === 'push') pushes.push(m);
   turns.get(m.turn)?.evs.push(m);
@@ -145,9 +146,13 @@ const jumpTo = i => { if (evs[i]) { playing = false; seek(evs[i].a + .001); } };
 // ---- frames
 
 // However fast it plays, no two steps share a frame: each prompt, edit, change and push is on
-// screen for at least one frame of a 30 fps video. File reads in between may arrive together.
-const HOLD = 34;
+// screen for at least one frame of a 60 fps video. File reads in between may arrive together.
+const HOLD = 1000 / FPS - 1;                     // the 1 ms absorbs timer rounding, which would cost a second frame
 let held = 0;
+// 'max' is the speed that crosses the widest gap between two steps in one HOLD. Every step then takes the
+// minimum, so nothing faster exists without skipping.
+const pace = () => speed === Infinity ? Math.max(widest, total - lastStep) / (HOLD / 1000) : speed;
+const speedName = s => s === Infinity ? 'max' : s + '×';
 const nextStep = i => { while (i < evs.length && evs[i].k === 'read') i++; return evs[i]?.a ?? Infinity; };
 function advance(now, t) {
   let i = done; while (i < evs.length && evs[i].k === 'read') i++;
@@ -164,13 +169,13 @@ function frame(now) {
   if (film) return;
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (playing && T < total) {
-    const rate = live ? Math.max(1, (total - T) / 3) : speed, before = done;
+    const rate = live ? Math.max(1, (total - T) / 3) : pace(), before = done;
     advance(now, T + dt * rate);
     if (done !== before && (evs[done - 1]?.lc !== shownChange || evs[done - 1]?.k === 'push' || turnAt() !== shownTurn)) panel();
     if (T >= total && !live) { playing = false; panel(); }
   }
   if (now > wake) return;
-  const k = calm ? 1 : Math.max(playing && !live && speed > 8 ? .5 : 0, 1 - Math.exp(-dt * 7));     // fast playback must show a change at once
+  const k = calm ? 1 : Math.max(playing && !live && pace() > 8 ? .5 : 0, 1 - Math.exp(-dt * 7));     // fast playback must show a change at once
   if (world.settle(k)) stir(200);
   if (cam.auto) fit(Math.min(k, 1 - Math.exp(-dt * 9)));
   paint(now, k);
@@ -185,7 +190,7 @@ function fit(k) {
 
 function paint(now, k) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, g.canvas.width, g.canvas.height);
-  const span = 2.6 * (playing && !live ? Math.max(1, speed ** .6) : 1), glow = new Map(), rings = [], beams = [];
+  const span = 2.6 * (playing && !live ? Math.max(1, pace() ** .6) : 1), glow = new Map(), rings = [], beams = [];
   for (let i = done - 1; i >= 0 && i > done - 1500; i--) {
     const e = evs[i], age = (T - e.a) / span; if (age > 1) break;
     if (e.k === 'push' && age < .75) beams.push([e, age / .75]);
@@ -242,9 +247,9 @@ function cursors(k) {
     who.cur = who.cur.filter((c, n) => !n || c.fade > 0);
   }
   const tags = [];
-  const quick = calm ? 1 : Math.min(1, k * (live ? 1 : Math.max(1, Math.sqrt(speed))));
+  const quick = calm ? 1 : Math.min(1, k * (live ? 1 : Math.max(1, Math.sqrt(pace()))));
   for (const who of agents.values()) {
-    const idle = Math.abs(T - who.seen) / (8 * Math.max(1, speed));
+    const idle = Math.abs(T - who.seen) / (8 * Math.max(1, pace()));
     if (idle > 1 && !live) { who.cur = []; continue; }
     if (T < who.seen) who.seen = T;
     who.cur.forEach((c, n) => {
@@ -300,7 +305,7 @@ function links() {
   const edges = weave(turn, done), thin = Math.min(1, 14 / Math.max(1, edges.length)) * .5 + .12;
   for (const { from, to, e } of edges) {
     if (!to.vis || (from && !from.vis)) continue;
-    const [x0, y0] = from ? mid(from) : start, [x1, y1] = mid(to), age = Math.max(0, (T - e.a) / (1.1 * (playing && !live ? Math.max(1, speed ** .6) : 1)));
+    const [x0, y0] = from ? mid(from) : start, [x1, y1] = mid(to), age = Math.max(0, (T - e.a) / (1.1 * (playing && !live ? Math.max(1, pace() ** .6) : 1)));
     const bend = Math.max(40, Math.abs(x1 - x0) * .4), cx = from ? (x0 + x1) / 2 + (y0 - y1) * .18 : x0 + bend, cy = from ? (y0 + y1) / 2 + (x1 - x0) * .18 : y0;
     g.globalAlpha = age < 1 ? 1 - age * (1 - thin) : thin;
     g.strokeStyle = from ? PAPER : '#efefef'; g.lineWidth = age < 1 ? 2 : 1;
@@ -424,7 +429,7 @@ function legend() {
 
 // ---- controls
 
-$('speed').append(...SPEEDS.map(s => new Option(s + '×', s)));
+$('speed').append(...SPEEDS.map(s => new Option(speedName(s), s)));
 setSpeed(1);
 $('speed').onchange = e => { setSpeed(+e.target.value); live = false; panel(); };
 $('play').onclick = () => play(!playing);
@@ -440,7 +445,7 @@ $('unpick').onclick = () => { picked = null; panel(); stir(); };
 const audience = () => { $('modeP').setAttribute('aria-pressed', !share); $('modeS').setAttribute('aria-pressed', share); };
 function watchedBy(others) {                    // reloads from the server, which is what does the hiding
   if (others === share) return;
-  share = others; localStorage.codemri = share ? 'share' : 'private'; audience();
+  share = others; localStorage.vibemri = share ? 'share' : 'private'; audience();
   if (project) { resume = evs[done - 1]?.c ?? null; load(project); }
 }
 $('modeP').onclick = () => watchedBy(false); $('modeS').onclick = () => watchedBy(true);
@@ -452,7 +457,7 @@ async function reveal(f) {                       // opens the folder with the fi
   try {
     const r = await fetch('/api/reveal', { method: 'POST', body: JSON.stringify({ path: project, file: f.path }) });
     if (!r.ok) say((await r.json()).error);
-  } catch { say('The CodeMRI server is not responding.'); }
+  } catch { say('The VibeMRI server is not responding.'); }
 }
 $('reveal').onclick = () => reveal(picked);
 map.ondblclick = () => reveal(hovered);
@@ -513,10 +518,10 @@ new ResizeObserver(measure).observe($('stage'));
 
 // ---- what film.js needs to drive the map one frame at a time
 
-$('filmspeed').append(...SPEEDS.map(s => new Option(s + '×', s)));
+$('filmspeed').append(...SPEEDS.map(s => new Option(speedName(s), s)));
 setupFilm({
   get evs() { return evs; }, get total() { return total; }, get done() { return done; }, get share() { return share; }, get wear() { return wear; },
-  get name() { return $('name').textContent; }, get speed() { return speed; }, set speed(s) { setSpeed(s); },
+  get name() { return $('name').textContent; }, get speed() { return speed; }, set speed(s) { setSpeed(s); }, get speedName() { return speedName(speed); },
   shades: WEAR, stamp, plural, sides, ranked, timeline, turn: () => turnAt(), color: who => agents.get(who).color, pause: () => play(false),
   begin(ctx, w, h) {
     film = { later: [], y: h / 2, was: T, screen: g };
@@ -527,7 +532,7 @@ setupFilm({
   move: t => moveTo(t),
   paint(dt, y) {                                // the same easing as frame(), on the video's clock
     film.y = y;
-    const k = calm ? 1 : Math.max(speed > 8 ? .5 : 0, 1 - Math.exp(-dt * 7));
+    const k = calm ? 1 : Math.max(pace() > 8 ? .5 : 0, 1 - Math.exp(-dt * 7));
     world.settle(k); fit(Math.min(k, 1 - Math.exp(-dt * 9))); paint(0, k);
   },
   end() {
@@ -547,6 +552,7 @@ async function browse(dir) {
     $('dirs').replaceChildren(...(b.up ? [row('↑ Parent folder', () => browse(b.up))] : []),
       ...b.dirs.map(d => row(d.name, () => d.git ? choose(d.path) : browse(d.path), d.git)));
     if (!b.dirs.length) $('dirs').append(el('li', 'No folders here.'));
+    $('dirs').scrollTop = 0;
   } catch (e) { $('perr').textContent = e.message; }
 }
 function choose(path) { $('picker').close(); location.hash = encodeURIComponent(path); }
@@ -563,4 +569,4 @@ const fromHash = () => { const p = decodeURIComponent(location.hash.slice(1)); i
 };
 addEventListener('hashchange', fromHash);
 reset(); legend(); requestAnimationFrame(frame); fromHash();
-window.codemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, get evs() { return evs; }, get turns() { return turns; }, get totals() { return totals; }, seek, jumpTo };   // for test/
+window.vibemri = { get state() { return { T, total, done, n: evs.length, playing, live, ready, speed, files: world.files, w: world.w, h: world.h, agents }; }, get evs() { return evs; }, get turns() { return turns; }, get totals() { return totals; }, seek, jumpTo };   // for test/

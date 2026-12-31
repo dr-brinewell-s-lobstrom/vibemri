@@ -1,39 +1,39 @@
-# CodeMRI
+# VibeMRI
 
-![CodeMRI: Visualize the Journey of Code.](logo.png)
+![VibeMRI: Visualize the Journey of Code.](logo.png)
 
 Replays a project's history as a scan of its code. Every file is a small box of its real lines, placed inside its folder. Prompts go in on the left, the documents they bring in light up, and the code that changed afterwards lights up next. It covers the project from its first commit, and shows Claude Code's work live once a folder is wired.
 
-(Working names before this: *unnamedproject*, *Cartography*.)
+(Working names before this: *unnamedproject*, *Cartography*, *CodeMRI*.)
 
 ## Example videos
 
-CodeMRI scanning its own history, made with its *Render MP4* button. Click a picture to watch.
+VibeMRI scanning its own history, made with its *Render MP4* button. Click a picture to watch.
 
 | Share: safe to show anyone | Private: everything, for your own eyes |
 |---|---|
 | [![A numbered prompt with curves running to the files it changed](examples/share.jpg)](examples/codemri-4x-share-20261227-205603.mp4) | [![The same view with the full prompt readable, files shaded by how often they changed](examples/private.jpg)](examples/codemri-4x-20261227-210230.mp4) |
 | 0:33, 4x speed, *Activity*. Prompts are only numbers, and messages not yet published are hidden. | 1:17, 4x speed, *Total changes*. The real prompts that built this project. |
 
-The Private video also has the fictional sample project ticked, so it opens with an invented crew building a shuttlecraft before CodeMRI itself appears. Most of the early commits were reconstructed afterwards from the session that built it, and say so in their messages.
+The Private video also has the fictional sample project ticked, so it opens with an invented crew building a shuttlecraft before VibeMRI itself appears. Most of the early commits were reconstructed afterwards from the session that built it, and say so in their messages.
 
 ## Use
 
 ```bash
-/c/tos/codemri/codemri.sh                      # viewer on http://127.0.0.1:2001/, folder picker
-/c/tos/codemri/codemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --share
-/c/tos/codemri/codemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
-/c/tos/codemri/codemri.sh unwire /c/tos/D
-/c/tos/codemri/codemri.sh sample               # rebuild the fictional sample, sample/runabout
+/c/tos/codemri/vibemri.sh                      # viewer on http://127.0.0.1:2001/, folder picker
+/c/tos/codemri/vibemri.sh /c/tos/D             # straight to a project; --port N, --no-open, --share
+/c/tos/codemri/vibemri.sh wire /c/tos/D        # record Claude Code sessions STARTED IN that folder
+/c/tos/codemri/vibemri.sh unwire /c/tos/D
+/c/tos/codemri/vibemri.sh sample               # rebuild the fictional sample, sample/runabout
 ```
 
 A folder opens as one map of every git repository in and under it, merged by time. Repositories with over 2,000 commits start unticked under *Repositories* (vendored projects would swamp the rest).
 
 Keys: Space play/pause, Left/Right previous/next change, prompt or push, Up/Down speed, Home start, End live, F fit. Drag and wheel move the map. Click a file for its history; double-click it (or *Show in folder*) to open its folder with the file selected. The file itself is never opened, and this is off in Share; click a prompt to go to it.
 
-Playback never skips. At any speed each prompt, edit, change and push has the screen for at least 34 ms, so a 30 fps recording has a frame of every one; dense stretches at 64x therefore run slower than 64x. Only file reads can share a frame, and all of them are drawn.
+Playback never skips. At any speed each prompt, edit, change and push has the screen for at least one frame at 60 fps (about 17 ms), so a 60 fps recording has a frame of every one; dense stretches at high speeds therefore run slower than the speed you chose. **max** is the fastest speed possible without skipping, calculated for each project: every step gets that one frame and no more, which is up to 60 steps a second. Only file reads can share a frame, and all of them are drawn.
 
-**Render MP4** (lower right) makes a 1080p video of the whole history, start to finish, at the speed you choose. It shows the length and waits for a go-ahead, and picks the lowest frame rate (30 or 60) that gives every step its own frame without lengthening the video. It draws every frame itself instead of filming the screen, so nothing is skipped however slow the machine is. It follows the current view: Private or Share, Activity or Total, and the ticked repositories. Videos go to `renders/`. It needs [ffmpeg](https://ffmpeg.org) on the PATH; nothing else does.
+**Render MP4** (lower right) makes a 1080p video of the whole history, start to finish, at the speed you choose and 60 frames per second. It shows the length and waits for a go-ahead. It draws every frame itself instead of filming the screen, so nothing is skipped however slow the machine is. It follows the current view: Private or Share, Activity or Total, and the ticked repositories. Videos go to `renders/`. It needs [ffmpeg](https://ffmpeg.org) on the PATH; nothing else does.
 
 ## Reading the map
 
@@ -87,7 +87,7 @@ Boxes grow with line count up to 500 lines, then with its square root, so vendor
 | File and folder names, line shapes, dates | shown | **shown** |
 | Keys, tokens, passwords | removed | removed |
 
-`codemri.sh <project> --share` starts a server that cannot be switched to Private. The folder picker shows local folder names in either mode.
+`vibemri.sh <project> --share` starts a server that cannot be switched to Private. The folder picker shows local folder names in either mode.
 
 **Secrets.** `redact.py` takes keys, tokens and passwords out before a prompt is stored, in both modes. Files that look like keys by name, or hold a private key or known token, are never recorded. This is pattern matching: a password written as an ordinary word gets through to Private.
 
@@ -104,7 +104,7 @@ python test/list_events.py <folder> 20 # what the viewer is sent
 node test/shot.mjs <url> <outdir> name='<js>'   # headless Edge screenshots
 ```
 
-Run the recorder tests with `CODEMRI_STORE` pointing at a scratch folder.
+Run the recorder tests with `VIBEMRI_STORE` pointing at a scratch folder.
 
 ## Next
 

@@ -1,9 +1,9 @@
-"""CodeMRI's local web server. Listens on 127.0.0.1 only; never writes to a project or runs its files.
+"""VibeMRI's local web server. Listens on 127.0.0.1 only; never writes to a project or runs its files.
 Videos go to renders/.
 
     serve.py [project] [--port 2001] [--no-open] [--share]
 
-POST /api/reveal         {path, file}: show a file in the file manager; from CodeMRI's own page only
+POST /api/reveal         {path, file}: show a file in the file manager; from VibeMRI's own page only
 POST /api/render/...      start, frames, finish, cancel: turn drawn frames into an MP4 with ffmpeg
 GET /api/browse?dir=     folders under dir, for the folder picker
 GET /api/project?path=   the repositories in and under a folder
@@ -197,18 +197,18 @@ def show(full):
 
 class Film:
     """One video being made: the page draws the frames, ffmpeg turns them into an MP4 in renders/."""
-    now, lock = None, threading.Lock()
+    now, made, lock = None, None, threading.Lock()          # made: the last one finished
 
-    def __init__(self, name, tag, fps):
+    def __init__(self, name, tag, key):
         folder = os.path.join(HERE, "renders")
         os.makedirs(folder, exist_ok=True)
         safe = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{name}-{tag}").strip("-.")[:80] or "video"
-        self.id = time.strftime("%Y%m%d-%H%M%S")
+        self.id, self.key, self.got, self.done = time.strftime("%Y%m%d-%H%M%S"), key, -1, None
         self.file, self.last, self.frames = f"{safe}-{self.id}.mp4", time.time(), threading.Lock()
         self.final, self.part = os.path.join(folder, self.file), os.path.join(folder, f"{self.id}.unfinished.mp4")
         self.log = open(self.part + ".log", "w+b")
         self.ff = subprocess.Popen(
-            [shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(fps), "-i", "-",
+            [shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", "60", "-i", "-",
              "-vf", "scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
              "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", self.part],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.log,
@@ -221,14 +221,16 @@ class Film:
             if Film.now is self and time.time() - self.last > 120:      # the page was closed or crashed
                 self.drop()
 
-    def add(self, data):
+    def add(self, data, n):
         with self.frames:
+            if n <= self.got:                       # sent again because the answer was lost
+                return
             self.last = time.time()
             try:
                 self.ff.stdin.write(data)
             except OSError:
                 raise GitError(self.why())
-            self.last = time.time()
+            self.got, self.last = n, time.time()
 
     def why(self):
         self.ff.wait(10)
@@ -237,13 +239,18 @@ class Film:
 
     def finish(self):
         with self.frames:
+            if self.done:
+                return self.done
             self.last = time.time() + 1800
             self.ff.stdin.close()
             if self.ff.wait(1800):
                 raise GitError(self.why())
             os.replace(self.part, self.final)
-        self.drop()
-        return {"file": self.file, "mb": round(os.path.getsize(self.final) / 1048576, 1)}
+            self.done, Film.made = {"file": self.file, "mb": round(os.path.getsize(self.final) / 1048576, 1)}, self
+            self.drop()
+        if not LOCKED:
+            show(self.final)
+        return self.done
 
     def drop(self):
         Film.now = None
@@ -256,26 +263,28 @@ class Film:
                 os.remove(p)
 
 
-def render(what, rid, body):
+def render(what, rid, n, body):
+    # The page repeats a request whose answer never came, so each of these can safely arrive twice.
     if what == "start":
         q = json.loads(body)
         if not shutil.which("ffmpeg"):
             raise GitError("ffmpeg was not found.")
         with Film.lock:
+            if Film.now and Film.now.key == q["key"]:
+                return {"id": Film.now.id}
             if Film.now:
                 raise GitError("Another video is being rendered.")
-            Film.now = Film(str(q["name"]), str(q["tag"]), 30 if q["fps"] == 30 else 60)
-        return {"id": Film.now.id}
+            Film.now = Film(str(q["name"]), str(q["tag"]), q["key"])
+            return {"id": Film.now.id}
     film = Film.now
+    if what == "finish" and Film.made and Film.made.id == rid:
+        return Film.made.done
     if not film or film.id != rid:
         raise GitError("That video is no longer being rendered.")
     if what == "frames":
-        film.add(body)
+        film.add(body, n)
     elif what == "finish":
-        done = film.finish()
-        if not LOCKED:
-            show(film.final)
-        return done
+        return film.finish()
     elif what == "cancel":
         film.drop()
     return {}
@@ -359,8 +368,9 @@ class Handler(BaseHTTPRequestHandler):
             if size > (200_000_000 if url.path == "/api/render/frames" else 100_000):
                 return self.send_error(413)
             body = self.rfile.read(size)
+            q = parse_qs(url.query)
             if url.path in ("/api/render/start", "/api/render/frames", "/api/render/finish", "/api/render/cancel"):
-                return self.json(200, render(url.path.rsplit("/", 1)[1], parse_qs(url.query).get("id", [""])[0], body))
+                return self.json(200, render(url.path.rsplit("/", 1)[1], q.get("id", [""])[0], int(q.get("n", ["0"])[0]), body))
             if url.path != "/api/reveal":
                 return self.send_error(404)
             q = json.loads(body)
@@ -410,6 +420,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128                        # at the default of 5, Windows refuses connections when busy
     allow_reuse_address = os.name != "nt"           # on Windows it would let two servers share the port
 
 
@@ -434,7 +445,7 @@ def main():
         srv = Server(("127.0.0.1", a.port), Handler)
     except OSError as e:
         sys.exit(f"Port {a.port} is not available ({e.strerror}). Already running? Open {url} or pass --port.")
-    print(f"CodeMRI on-line: {url}\nCtrl-C to stop.", flush=True)
+    print(f"VibeMRI on-line: {url}\nCtrl-C to stop.", flush=True)
     if not a.no_open:
         webbrowser.open(url)
     try:

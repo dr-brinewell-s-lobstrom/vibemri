@@ -28,4 +28,4 @@ def one(plain):
     return {"opened": bool(new), "in front after s": front}
 print("without help:", one(True)); time.sleep(.5)
 for _ in range(3):
-    print("CodeMRI:", one(False)); time.sleep(.5)
+    print("VibeMRI:", one(False)); time.sleep(.5)

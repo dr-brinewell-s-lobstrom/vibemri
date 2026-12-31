@@ -4,18 +4,20 @@
 const W = 1920, H = 1080, TOP = 64, FOOT = 116, LEFT = 370, RIGHT = 390, MW = W - LEFT - RIGHT, MH = H - TOP - FOOT;
 const INK = '#efefef', DIM = '#9c9c9c', RULE = '#303030', FACE = 'px system-ui, -apple-system, "Segoe UI", sans-serif';
 const $ = id => document.getElementById(id);
+export const FPS = 60;                                       // serve.py encodes at the same rate
 
 // Where the playhead stands in every frame. Each prompt, edit, change and push gets a frame of its own.
-export function plan(evs, total, speed, fps) {
+// At infinite speed ('max') that is all they get.
+export function plan(evs, total, speed) {
   const out = [0], end = Math.max(total, evs.at(-1)?.a ?? 0), next = i => { while (i < evs.length && evs[i].k === 'read') i++; return i; };
   for (let t = 0, i = 0; t < end;) {
-    let to = Math.min(end, t + speed / fps);
+    let to = Math.min(end, t + speed / FPS);
     const j = next(i);
     if (j < evs.length && evs[j].a <= to) to = Math.min(to, (evs[next(j + 1)]?.a ?? Infinity) - 1e-4);
     t = to; out.push(t);
     while (i < evs.length && evs[i].a <= t) i++;
   }
-  for (let n = 0; n < fps * 2; n++) out.push(end);           // hold the last picture for two seconds
+  for (let n = 0; n < FPS * 2; n++) out.push(end);           // hold the last picture for two seconds
   return out;
 }
 
@@ -110,7 +112,7 @@ function pages(rig) {
     if (mark.naturalWidth) c.drawImage(mark, 18, 14, 36, 36);
     text(rig.name, 66, 40, INK, 22, true); let x = 66 + c.measureText(rig.name).width + 24;
     for (const label of new Set(rig.evs.filter(e => e.k === 'push' && e.i < done).map(e => e.label))) { text(label, x, 40, '#6aabf1', 16); x += c.measureText(label).width + 20; }
-    c.textAlign = 'right'; text(`CodeMRI, ${rig.speed}× speed`, W - 20, 40, DIM, 15); c.textAlign = 'left';
+    c.textAlign = 'right'; text(`VibeMRI, ${rig.speedName} speed`, W - 20, 40, DIM, 15); c.textAlign = 'left';
     detail(done); key();
     const at = rig.evs[done - 1];
     text(`${at ? rig.stamp(at.t) : 'Before the first change'}  ·  change ${(at?.nc ?? 0).toLocaleString()} of ${rig.evs.at(-1).nc.toLocaleString()}`, 20, H - FOOT + 30, DIM, 16);
@@ -121,21 +123,28 @@ function pages(rig) {
 
 // ---- the dialog and the run
 
-const post = async (path, body) => { const r = await fetch('/api/render/' + path, { method: 'POST', body }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? 'The CodeMRI server refused the video.'); return j; };
+// A request that gets no answer is sent again, for about 8 seconds: one lost connection must not cost the video.
+const send = async (path, body) => {
+  for (let wait = 250; ; wait *= 2) {
+    try { return await fetch('/api/render/' + path, { method: 'POST', body }); }
+    catch { if (wait > 4000) throw new Error('the VibeMRI server stopped answering. Is it still running?'); await new Promise(r => setTimeout(r, wait)); }
+  }
+};
+const post = async (path, body) => { const r = await send(path, body), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? 'The VibeMRI server refused the video.'); return j; };
 
-async function run(rig, frames, fps, tell, stopped) {
-  const { id } = await post('start', JSON.stringify({ name: rig.name, tag: `${rig.speed}x${rig.share ? '-share' : ''}`, fps }));
-  const layer = new OffscreenCanvas(MW, MH), draw = pages(rig); let blobs = [], sending = Promise.resolve();
+async function run(rig, frames, tell, stopped) {
+  const { id } = await post('start', JSON.stringify({ name: rig.name, tag: `${rig.speedName.replace('×', 'x')}${rig.share ? '-share' : ''}`, key: crypto.randomUUID() }));
+  const layer = new OffscreenCanvas(MW, MH), draw = pages(rig); let blobs = [], part = 0, sending = Promise.resolve();
   try {
     rig.begin(layer.getContext('2d'), MW, MH);
     for (let n = 0; n < frames.length; n++) {
       if (stopped()) throw new Error('Cancelled.');
       rig.move(frames[n]);
-      const page = draw(layer, rig.done, rig.turn(), y => rig.paint(1 / fps, y));
+      const page = draw(layer, rig.done, rig.turn(), y => rig.paint(1 / FPS, y));
       blobs.push(page.convertToBlob({ type: 'image/jpeg', quality: .95 }));
       if (blobs.length === 12 || n === frames.length - 1) {
         const body = new Blob(await Promise.all(blobs)); blobs = [];
-        await sending; sending = post('frames?id=' + id, body); sending.catch(() => {});
+        await sending; sending = post(`frames?id=${id}&n=${part++}`, body); sending.catch(() => {});
         tell(n + 1);
       }
     }
@@ -148,36 +157,27 @@ export function setup(rig) {
   const box = $('film'), go = $('filmgo'), bar = $('filmbar'), say = t => { $('filmsay').textContent = t; };
   let frames = null, busy = false, stop = false;
   const measure = () => {
-    const fps = +$('filmfps').value;
-    frames = plan(rig.evs, rig.total, rig.speed, fps);
-    $('filmlen').textContent = clock(frames.length / fps);
-    $('filmwhat').textContent = `${rig.name} from start to finish at ${rig.speed}×, 1920×1080. ${frames.length.toLocaleString()} frames; every change gets at least one.`;
-    go.textContent = `Render ${clock(frames.length / fps)} video`;
-  };
-  // The lowest frame rate that loses nothing: 30, unless giving every step its own frame would then stretch the video.
-  const choose = () => {
-    const [a, b] = [30, 60].map(fps => plan(rig.evs, rig.total, rig.speed, fps).length / fps), enough = a - b < Math.max(1, b * .02);
-    $('filmfps').value = enough ? 30 : 60;
-    $('filmwhy').textContent = enough ? '30 is enough at this speed: every step already has its own frame.' : `60 chosen: at 30 there are too few frames for every step, so the video would run ${clock(a - b)} longer.`;
-    measure();
+    frames = plan(rig.evs, rig.total, rig.speed);
+    $('filmlen').textContent = clock(frames.length / FPS);
+    $('filmwhat').textContent = `${rig.name} from start to finish at ${rig.speedName} speed, 1920×1080, ${FPS} frames per second. ${frames.length.toLocaleString()} frames; every change gets at least one.`;
+    go.textContent = `Render ${clock(frames.length / FPS)} video`;
   };
   $('render').onclick = async () => {
     if (!rig.evs.length) return;
     rig.pause(); $('filmspeed').value = rig.speed; $('filmwarn').hidden = rig.share; bar.hidden = true; say(''); $('filmset').disabled = false; $('filmno').textContent = 'Cancel'; go.hidden = false; go.disabled = true;
-    choose(); box.showModal();
+    measure(); box.showModal();
     try {
       const r = await fetch('/api/render'); const { ffmpeg } = await r.json(); $('filmneed').hidden = ffmpeg; go.disabled = !ffmpeg;
-    } catch { say('The CodeMRI server is not responding.'); }
+    } catch { say('The VibeMRI server is not responding.'); }
   };
-  $('filmfps').onchange = measure;
-  $('filmspeed').onchange = e => { rig.speed = +e.target.value; choose(); };
+  $('filmspeed').onchange = e => { rig.speed = +e.target.value; measure(); };
   $('filmno').onclick = () => { if (busy) stop = true; else box.close(); };
   box.oncancel = e => { if (busy) { e.preventDefault(); stop = true; } };
   go.onclick = async () => {
-    const fps = +$('filmfps').value, began = performance.now();
+    const began = performance.now();
     busy = true; stop = false; go.hidden = true; $('filmno').textContent = 'Cancel'; $('filmset').disabled = true; bar.hidden = false; bar.value = 0; bar.max = frames.length; say('Starting…');
     try {
-      const r = await run(rig, frames, fps, n => { bar.value = n; const left = (performance.now() - began) / 1000 / n * (frames.length - n); say(n < frames.length ? `${Math.floor(n / frames.length * 100)}%, about ${clock(left)} left` : 'Finishing the file…'); }, () => stop);
+      const r = await run(rig, frames, n => { bar.value = n; const left = (performance.now() - began) / 1000 / n * (frames.length - n); say(n < frames.length ? `${Math.floor(n / frames.length * 100)}%, about ${clock(left)} left` : 'Finishing the file…'); }, () => stop);
       say(`Done in ${clock((performance.now() - began) / 1000)}. Saved as renders/${r.file} (${r.mb} MB).`);
     } catch (e) { say(e.message === 'Cancelled.' ? 'Cancelled. Nothing was saved.' : `No video was made: ${e.message}`); }
     busy = false; $('filmno').textContent = 'Close'; $('filmset').disabled = false; bar.hidden = true;

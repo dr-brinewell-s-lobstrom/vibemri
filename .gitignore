@@ -8,7 +8,7 @@ videos/
 # Made by scripts
 sample/
 test/out/
-CodeMRI.zip
+VibeMRI.zip
 __pycache__/
 # Claude Code's local settings
 .claude/

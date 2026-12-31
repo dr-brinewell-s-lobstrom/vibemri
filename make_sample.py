@@ -198,7 +198,7 @@ def story():
 
 def write(repo, dest):
     if os.path.exists(dest):
-        if not os.path.isdir(os.path.join(dest, ".git")) or not os.path.exists(os.path.join(dest, ".git", "codemri-sample")):
+        if not os.path.isdir(os.path.join(dest, ".git")) or not os.path.exists(os.path.join(dest, ".git", "vibemri-sample")):
             sys.exit(f"{dest} exists and was not made by this script; not touching it.")
 
         def force(fn, path, _exc):          # git marks objects read-only on Windows
@@ -207,7 +207,7 @@ def write(repo, dest):
         shutil.rmtree(dest, onexc=force) if sys.version_info >= (3, 12) else shutil.rmtree(dest, onerror=force)
     os.makedirs(dest)
     subprocess.run(["git", "init", "-q", "-b", "main", dest], check=True)
-    open(os.path.join(dest, ".git", "codemri-sample"), "w").close()
+    open(os.path.join(dest, ".git", "vibemri-sample"), "w").close()
     subprocess.run(["git", "-C", dest, "config", "core.autocrlf", "false"], check=True)
     out = []
     for who, msg, t, ops, snap in repo.commits:

@@ -21,7 +21,7 @@ await cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 900, devi
 await cdp('Page.navigate', { url }); await nap(1500);
 for (const s of steps) {
   const at = s.indexOf('='), name = s.slice(0, at);
-  const r = await cdp('Runtime.evaluate', { expression: `(async()=>{const C=window.codemri,nap=ms=>new Promise(r=>setTimeout(r,ms));${s.slice(at + 1)}})()`, awaitPromise: true, returnByValue: true });
+  const r = await cdp('Runtime.evaluate', { expression: `(async()=>{const C=window.vibemri,nap=ms=>new Promise(r=>setTimeout(r,ms));${s.slice(at + 1)}})()`, awaitPromise: true, returnByValue: true });
   console.log(name, JSON.stringify(r.result?.value ?? r.exceptionDetails?.exception?.description ?? null));
   const shot = await cdp('Page.captureScreenshot'); if (shot.data) writeFileSync(join(out, name + '.png'), Buffer.from(shot.data, 'base64'));
 }

@@ -12,10 +12,10 @@ for text, bad in FAKES.items():
 for text in ("read docs/PLAN.md at 192.168.1.20", "commit 0123456789abcdef0123456789abcdef01234567", "raise max tokens and fix scripts/build.sh"):
     assert scrub(text) == text, scrub(text)
 assert all(map(secret_file, ("a/.env", "C:/x/.ssh/config", "k/server.pem", "id_ed25519", "db_password.txt"))) and not any(map(secret_file, ("a/keyboard.gd", "tokens.py", "secret_door.gd")))
-tmp = tempfile.mkdtemp(prefix="codemri-")
+tmp = tempfile.mkdtemp(prefix="vibemri-")
 try:
     top, store = os.path.join(tmp, "p"), os.path.join(tmp, "s")
-    env = dict(os.environ, CODEMRI_STORE=store)
+    env = dict(os.environ, VIBEMRI_STORE=store)
     for a in (["init", "-q", top], ["-C", top, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "start"]):
         subprocess.run(["git", *a], check=True)
     def fire(**ev):
@@ -42,7 +42,7 @@ try:
     for text, bad in FAKES.items():
         assert text in PLACES or bad not in raw, "leaked: " + text[:20]
     fire(tool_name="Write", tool_input={"file_path": os.path.join(top, "b.txt")}, agent_id="abcd", agent_type="secret plan")
-    os.environ["CODEMRI_STORE"] = store
+    os.environ["VIBEMRI_STORE"] = store
     import gitcore, sessions, serve
     gitcore.STORE = sessions.STORE = store
     sessions.JOURNAL = os.path.join(store, "journal.jsonl")

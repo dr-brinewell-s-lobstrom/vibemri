@@ -2,13 +2,13 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CodeMRI</title>
+<title>VibeMRI</title>
 <link rel="icon" type="image/png" href="mark.png">
 <link rel="stylesheet" href="style.css">
 <body>
 <header>
-  <img id="mark" src="mark.png" alt="CodeMRI" width="32" height="32">
-  <h1 id="name">CodeMRI</h1>
+  <img id="mark" src="mark.png" alt="VibeMRI" width="32" height="32">
+  <h1 id="name">VibeMRI</h1>
   <button id="open">Open project…</button>
   <details id="repos" hidden><summary id="repsum"></summary><div id="replist"></div></details>
   <span id="links"></span>
@@ -26,7 +26,7 @@
 <main>
   <aside id="left"><h3>Prompts</h3><p id="nolink"></p><ol id="prompts"></ol></aside>
   <div id="stage"><canvas id="map" aria-label="Map of the project's files"></canvas><div id="tip" hidden></div>
-    <div id="splash"><img src="logo.jpg" alt="CodeMRI. Visualize the Journey of Code."><p id="wait" role="status" hidden></p></div>
+    <div id="splash"><img src="logo.jpg" alt="VibeMRI. Visualize the Journey of Code."><p id="wait" role="status" hidden></p></div>
     <div id="legend"></div></div>
   <aside id="right">
     <section id="now"><h2 id="msg">No project open</h2><p id="by"></p><p id="sums"></p><ul id="files"></ul></section>
@@ -59,11 +59,10 @@
 <dialog id="film">
   <h2>Render a video</h2>
   <p id="filmwhat"></p>
-  <fieldset id="filmset"><label>Speed <select id="filmspeed"></select></label><label>Frames per second <select id="filmfps"><option>30</option><option>60</option></select></label></fieldset>
-  <p id="filmwhy"></p>
+  <fieldset id="filmset"><label>Speed <select id="filmspeed"></select></label></fieldset>
   <p id="filmtime">Video length: <b id="filmlen"></b></p>
   <p id="filmwarn">You are in Private: the full text of your prompts will be readable in this video. Switch to Share first if anyone else will see it.</p>
-  <p id="filmneed" hidden>This needs ffmpeg, which was not found. Install it from <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">ffmpeg.org</a>, make sure it is on the PATH, then restart CodeMRI.</p>
+  <p id="filmneed" hidden>This needs ffmpeg, which was not found. Install it from <a href="https://ffmpeg.org/download.html" target="_blank" rel="noopener noreferrer">ffmpeg.org</a>, make sure it is on the PATH, then restart VibeMRI.</p>
   <progress id="filmbar" hidden></progress><p id="filmsay" role="status"></p>
   <div class="row"><button id="filmno">Cancel</button><button id="filmgo" class="main"></button></div>
 </dialog>

@@ -1,4 +1,4 @@
-"""Keeps secrets out of what CodeMRI stores and shows.
+"""Keeps secrets out of what VibeMRI stores and shows.
 
 Keys, tokens and passwords are removed always, before anything is stored: a map has no
 use for them. Addresses of machines are kept for private use and removed for sharing."""
