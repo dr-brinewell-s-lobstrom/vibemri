@@ -1,6 +1,7 @@
 # Private: prompts and file contents from other projects, and the original conversation
 recordings/
 renders/
+*.mp4
 BRIEF.md
 personal-words.txt
 # Other people's work
